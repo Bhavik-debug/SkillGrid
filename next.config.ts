@@ -16,6 +16,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   headers: async () => [{ source: "/:path*", headers: SECURITY_HEADERS }],
   experimental: {
+    // Keeps `next dev` from adding standing upgrade instructions for coding agents to AGENTS.md.
+    agentUpgrade: false,
     serverActions: {
       // Resumes may be 5 MB; the rest is room for the form around the file.
       bodySizeLimit: "6mb",

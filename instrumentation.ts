@@ -14,7 +14,7 @@ export async function register() {
 export const onRequestError: Instrumentation.onRequestError = async (err, request, context) => {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   // The visitor navigated away while a page was streaming. Nothing failed.
-  if (err instanceof Error && err.message === "The destination stream closed early.") return;
+  if (err instanceof Error && /^The destination stream (closed early|errored while writing data)\.$/.test(err.message)) return;
   const { logger } = await import("@/lib/server/logger");
   logger.error("unhandled request error", {
     err,
