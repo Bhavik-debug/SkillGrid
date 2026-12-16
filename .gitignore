@@ -42,5 +42,12 @@ yarn-error.log*
 next-env.d.ts
 
 # local tooling
-/coverage
 *.log
+
+# uploaded resumes (RESUME_STORAGE_DIR default)
+/.data/
+
+# end-to-end tests
+/.next-*/
+/test-results/
+/playwright-report/

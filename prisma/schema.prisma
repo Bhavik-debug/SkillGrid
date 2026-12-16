@@ -23,6 +23,14 @@ model User {
   // client. ADMIN_EMAILS only bootstraps the first admins (lib/server/authz.ts).
   role          UserRole  @default(USER)
 
+  /// Set by an admin: blocks sign-in, ends sessions and hides the user from discovery.
+  suspendedAt     DateTime?
+  suspendedReason String?
+  /// Touched at most once an hour (lib/activity.ts); drives "recently active" sorting.
+  lastActiveAt    DateTime?
+  /// Synthetic account created by scripts/seed-demo.ts. Never set for real people.
+  isDemo          Boolean   @default(false)
+
   accounts Account[]
   sessions Session[]
 
@@ -44,6 +52,12 @@ model User {
   notificationPreferences NotificationPreference[]
   auditLogs               AuditLog[]
   scoreHistory            ScoreHistory[]
+
+  resumes          Resume[]
+  skillEvidence    SkillEvidence[]
+  githubConnection GithubConnection?
+  commentsGiven    FeedbackComment[] @relation("CommentGiven")
+  commentsReceived FeedbackComment[] @relation("CommentReceived")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -105,6 +119,9 @@ model Profile {
   comfortLevel          ComfortLevel?
   interestTags          String[]      @default([])
   availability          Availability?
+  /// IANA time zone (e.g. "Asia/Kolkata") and preferred parts of the day, both optional.
+  timeZone              String?
+  preferredHours        DayPart[]     @default([])
   projectLinks          String[]      @default([])
 
   // DEPRECATED -- copied into user_skills by the open_skill_catalog
@@ -121,6 +138,8 @@ model Profile {
   // Evidence-weighted score summary, recomputed with skill_scores (lib/skill-score-core.ts).
   evidenceScore  Int       @default(0)
   scoreUpdatedAt DateTime?
+  /// lib/skill-score-core.ts SCORING_VERSION the stored scores were computed with.
+  scoringVersion Int       @default(1)
 
   // The dashboard's one-time "getting started" guide (lib/guide-core.ts).
   // guideEndedAt is set once, when the guide is finished or hidden, and
@@ -135,6 +154,7 @@ model Profile {
 
   // Discovery's default listing: onboarded profiles ordered by score.
   @@index([onboardingCompletedAt, evidenceScore])
+  @@index([interestTags], type: Gin)
   @@map("profiles")
 }
 
@@ -151,6 +171,13 @@ enum Availability {
   FLEXIBLE
 }
 
+enum DayPart {
+  MORNING
+  AFTERNOON
+  EVENING
+  NIGHT
+}
+
 enum EvidenceSource {
   GITHUB
   RESUME
@@ -161,9 +188,9 @@ enum EvidenceSource {
 // payload is source-shaped JSON (see docs on EvidenceRecord.payload
 // for the GitHub evidence shape used in Phase 1).
 model EvidenceRecord {
-  id     String         @id @default(cuid())
-  userId String
-  source EvidenceSource
+  id      String         @id @default(cuid())
+  userId  String
+  source  EvidenceSource
   payload Json
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -172,6 +199,105 @@ model EvidenceRecord {
 
   @@index([userId, source, createdAt])
   @@map("evidence_records")
+}
+
+enum ResumeStatus {
+  PENDING
+  PROCESSING
+  DONE
+  FAILED
+}
+
+/// An uploaded resume file and the state of its extraction (lib/resumes.ts,
+/// job "resume.extract"). On success the job writes the RESUME EvidenceRecord
+/// named by evidenceId, which scoring reads.
+model Resume {
+  id          String       @id @default(cuid())
+  userId      String
+  filename    String
+  storageKey  String
+  sizeBytes   Int
+  status      ResumeStatus @default(PENDING)
+  /// Why it failed, in words for the user.
+  error       String?
+  /// Request id of the upload, so a user's report can be matched to the logs.
+  requestId   String?
+  skillsFound Int          @default(0)
+  usedOcr     Boolean      @default(false)
+  evidenceId  String?      @unique
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([userId, createdAt])
+  @@map("resumes")
+}
+
+enum LedgerSource {
+  SELF
+  RESUME
+  GITHUB
+  PEER
+}
+
+/// Append-only provenance ledger: one row per reason a user holds points for a
+/// skill (a resume line, a repository, a teammate's rating...). A changed or
+/// withdrawn reason is never edited: it gets supersededAt and, if still true,
+/// a new row. Written only by lib/evidence-ledger.ts.
+model SkillEvidence {
+  id               String       @id @default(cuid())
+  userId           String
+  skillId          String
+  source           LedgerSource
+  /// Resume id, "owner/repo", feedback id or "self".
+  sourceRef        String
+  /// Snippet and page, bytes and last push, or rating. Private to the user.
+  detail           Json         @default("{}")
+  /// Share of the source's full strength this row carries, 0..1.
+  weight           Float
+  confidence       Float        @default(1)
+  extractorVersion String
+  createdAt        DateTime     @default(now())
+  supersededAt     DateTime?
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill Skill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  // Also enforced in SQL: one current row per (userId, skillId, source, sourceRef).
+  @@index([userId, skillId])
+  @@index([userId, source, supersededAt])
+  @@map("skill_evidence")
+}
+
+enum GithubSyncStatus {
+  PENDING
+  SYNCING
+  OK
+  FAILED
+}
+
+/// The GitHub account a user proved they own through OAuth, and the state of
+/// its sync (job "github.sync"). No token is stored: the sync reads public data.
+model GithubConnection {
+  userId       String           @id
+  username     String
+  /// Unique, so one GitHub account can't back two SkillGrid profiles.
+  githubId     String? @unique
+  status       GithubSyncStatus @default(PENDING)
+  lastSyncedAt DateTime?
+  lastError    String?
+  requestId    String?
+  /// ETag of the repository list, so an unchanged account costs no rate limit.
+  etag         String?
+  repoCount    Int              @default(0)
+  connectedAt  DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, lastSyncedAt])
+  @@map("github_connections")
 }
 
 // ---------------------------------------------------------------------------
@@ -195,6 +321,7 @@ model Skill {
   users        UserSkill[]
   scores       SkillScore[]
   peerFeedback PeerFeedback[]
+  evidence     SkillEvidence[]
 
   createdAt DateTime @default(now())
 
@@ -230,6 +357,7 @@ model SkillRequest {
   status          SkillRequestStatus @default(PENDING)
   resolvedSkillId String?
   reviewedAt      DateTime?
+  rejectReason    String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -272,13 +400,16 @@ enum SkillRequestStatus {
 // Stored per-skill evidence score, recomputed whenever evidence or
 // self-ratings change so discovery is a plain indexed query.
 model SkillScore {
-  userId  String
-  skillId String
-  score   Int // 0-100, lib/skill-score-core.ts
+  userId         String
+  skillId        String
+  score          Int // 0-100, lib/skill-score-core.ts
   // Backed by third-party evidence (GitHub or peer ratings), not only by
   // claims. Denormalised from the evidence records at recompute time so
   // ranking can tell verified from claimed skills in one indexed read.
-  verified Boolean @default(false)
+  verified       Boolean @default(false)
+  /// Nothing but the user's own rating behind it; the recommender discounts these.
+  selfOnly       Boolean @default(false)
+  scoringVersion Int     @default(1)
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   skill Skill @relation(fields: [skillId], references: [id], onDelete: Cascade)
@@ -302,18 +433,22 @@ model Hackathon {
 
   // Imported hackathons (lib/hackathon-feeds.ts) carry their source and the
   // source's own id, so a re-sync updates them instead of duplicating.
-  source     String? // "devfolio" | "unstop" | "devpost"; null when an admin created it
-  externalId String?
-  url        String?
-  location   String?
-  visibility HackathonVisibility @default(PUBLISHED)
+  source        String? // "devfolio" | "unstop" | "devpost"; null when an admin created it
+  externalId    String?
+  url           String?
+  location      String?
+  visibility    HackathonVisibility @default(PUBLISHED)
+  /// Set when an admin edits an imported hackathon: feed syncs then leave its details alone.
+  adminEditedAt DateTime?
+  isDemo        Boolean             @default(false)
 
-  createdBy      User?           @relation("HackathonCreatedBy", fields: [createdById], references: [id])
+  createdBy      User?             @relation("HackathonCreatedBy", fields: [createdById], references: [id])
   teams          Team[]
   members        TeamMember[]
   invites        TeamInvite[]
   participations Participation[]
   feedback       PeerFeedback[]
+  comments       FeedbackComment[]
 
   createdAt DateTime @default(now())
 
@@ -333,19 +468,22 @@ enum HackathonVisibility {
 }
 
 model Team {
-  id          String   @id @default(cuid())
-  hackathonId String
-  name        String
-  description String?
-  lookingFor  String[] @default([]) // skill slugs
-  listed      Boolean  @default(false) // shown in "Find a team" while it has an open seat
-  createdById String
+  id           String   @id @default(cuid())
+  hackathonId  String
+  name         String
+  description  String?
+  lookingFor   String[] @default([]) // skill slugs
+  /// Priority per lookingFor slug: 3 must, 2 important, 1 nice. Missing = 2.
+  skillWeights Json     @default("{}")
+  listed       Boolean  @default(false) // shown in "Find a team" while it has an open seat
+  createdById  String? // null once that account is deleted
 
-  hackathon Hackathon      @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
-  createdBy User           @relation("TeamCreatedBy", fields: [createdById], references: [id])
+  hackathon Hackathon         @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
+  createdBy User?             @relation("TeamCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   members   TeamMember[]
   invites   TeamInvite[]
   feedback  PeerFeedback[]
+  comments  FeedbackComment[]
 
   createdAt DateTime @default(now())
 
@@ -424,22 +562,50 @@ model PeerFeedback {
   id          String       @id @default(cuid())
   hackathonId String
   teamId      String
-  fromUserId  String
+  fromUserId  String? // null once the rater deleted their account
+  /// Random id shared by a deleted rater's rows, so distinct raters still count correctly.
+  formerRater String?
   toUserId    String
   skillId     String
-  level       ComfortLevel
+  rating      Int // 1..5 (CHECK in SQL)
+  level       ComfortLevel // coarse band of `rating`, kept for older readers
 
   hackathon Hackathon @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
   team      Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
-  from      User      @relation("FeedbackGiven", fields: [fromUserId], references: [id], onDelete: Cascade)
+  from      User?     @relation("FeedbackGiven", fields: [fromUserId], references: [id], onDelete: SetNull)
   to        User      @relation("FeedbackReceived", fields: [toUserId], references: [id], onDelete: Cascade)
   skill     Skill     @relation(fields: [skillId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
   @@unique([hackathonId, fromUserId, toUserId, skillId])
   @@index([toUserId])
   @@map("peer_feedback")
+}
+
+/// Optional plain-text note from a teammate. Shown to the recipient without
+/// the author; admins can see the author to handle abuse, and can hide it.
+model FeedbackComment {
+  id          String    @id @default(cuid())
+  hackathonId String
+  teamId      String
+  fromUserId  String?
+  toUserId    String
+  body        String
+  hiddenAt    DateTime?
+
+  hackathon Hackathon @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
+  team      Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  from      User?     @relation("CommentGiven", fields: [fromUserId], references: [id], onDelete: SetNull)
+  to        User      @relation("CommentReceived", fields: [toUserId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([teamId, fromUserId, toUserId])
+  @@index([toUserId, createdAt])
+  @@map("feedback_comments")
 }
 
 enum TeamRole {
@@ -575,13 +741,26 @@ model AuditLog {
   @@map("audit_logs")
 }
 
-/// One row per change of a user's profile evidence score.
+enum ScoreReason {
+  RESUME_CHANGED
+  GITHUB_SYNCED
+  PEER_FEEDBACK
+  SELF_RATING_CHANGED
+  ADMIN_CHANGE
+  POLICY_CHANGED
+  RECOMPUTED
+}
+
+/// One row per change of a user's profile evidence score. Changes for the same
+/// reason within a few minutes are folded into one row (lib/skill-score.ts).
 model ScoreHistory {
-  id            String @id @default(cuid())
-  userId        String
-  evidenceScore Int
-  skillCount    Int
-  verifiedCount Int    @default(0)
+  id             String      @id @default(cuid())
+  userId         String
+  evidenceScore  Int
+  skillCount     Int
+  verifiedCount  Int         @default(0)
+  reason         ScoreReason @default(RECOMPUTED)
+  scoringVersion Int         @default(1)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
