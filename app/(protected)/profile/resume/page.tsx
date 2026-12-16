@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { integrations } from "@/lib/config";
 import { listResumes } from "@/lib/resumes";
 import { pageUser } from "@/lib/server/page";
 
@@ -27,7 +28,7 @@ export default async function ResumePage() {
         </p>
       </header>
 
-      <ResumeManager resumes={await listResumes(userId)} />
+      <ResumeManager ocr={integrations().ocr} resumes={await listResumes(userId)} />
     </main>
   );
 }

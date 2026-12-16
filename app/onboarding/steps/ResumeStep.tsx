@@ -15,9 +15,12 @@ import { ArrowRight, StepCard, StepFooter, StepHeading } from "./StepShell";
  */
 export function ResumeStep({
   resume,
+  ocr,
   onContinue,
   onSwitchToManual,
 }: {
+  /** Whether this server can read scanned PDFs. */
+  ocr: boolean;
   /** The latest upload, kept up to date by the wizard. */
   resume: ResumeView | null;
   onContinue: () => void;
@@ -36,7 +39,7 @@ export function ResumeStep({
     <StepCard>
       <StepHeading
         title="Upload your resume"
-        description="PDF only, up to 5MB. We check it's really a resume, then pull skill tags from it."
+        description={`PDF only, up to 5MB. We check it's really a resume, then pull skill tags from it.${ocr ? "" : " Scanned PDFs can't be read yet."}`}
         aside={<TrustBadge pending={resume?.status !== "DONE"}>Counts as evidence</TrustBadge>}
       />
 
@@ -131,8 +134,9 @@ export function ResumeStep({
               {resume.skills.length > 0 && (
                 <div className="flex flex-wrap justify-center gap-1.5">
                   {resume.skills.map((s) => (
-                    <Pill key={s.slug} tone="trust">
+                    <Pill key={s.slug} tone={s.impliedBy ? "neutral" : "trust"}>
                       {s.name}
+                      {s.impliedBy && <span className="ml-1 text-ink-muted">via {s.impliedBy}</span>}
                     </Pill>
                   ))}
                 </div>

@@ -13,6 +13,7 @@ import type { Prisma, Resume } from "@prisma/client";
 import { PermanentJobError } from "@/lib/jobs/core";
 import type { JobRun } from "@/lib/jobs/handlers";
 import { enqueue } from "@/lib/jobs/queue";
+import { ocrConfigured } from "@/lib/ocr";
 import { prisma } from "@/lib/prisma";
 import { RESUME_FILE_ERRORS, looksLikePdf, resumeFileError } from "@/lib/resume-file";
 import { RESUME_EXTRACTOR_VERSION } from "@/lib/resume-matcher";
@@ -100,6 +101,14 @@ async function readResume(resume: Resume) {
   try {
     const text = await withTimeout(extractResumeText(bytes, resume.filename), EXTRACT_TIMEOUT_MS);
     if (text.ocrError) logger.warn("resume OCR unavailable", { resumeId: resume.id, reason: text.ocrError });
+    if (text.scanned) {
+      // Say what is actually wrong, not that it "has too little text".
+      throw new RejectedResume(
+        ocrConfigured()
+          ? "This PDF is a scan and its text couldn't be recognised. Export it from the original document and upload that."
+          : "This PDF is a scan (images without text), and this server can't read scans yet. Export it from the original document and upload that.",
+      );
+    }
     const integrity = checkResumeIntegrity(text.pages.join("\n"));
     if (!integrity.passed) throw new RejectedResume(integrity.reason);
     return { evidence: await extractSkillEvidence(text.pages), usedOcr: text.usedOcr };

@@ -15,12 +15,12 @@ const PREVIEW_CELLS = ["bg-cell-1", "bg-cell-2", "bg-cell-3", "bg-cell-4", "bg-c
 const isReading = (r: ResumeView) => r.status === "PENDING" || r.status === "PROCESSING";
 const anyReading = (rs: ResumeView[]) => rs.some(isReading);
 
-export function ResumeManager({ resumes: initial }: { resumes: ResumeView[] }) {
+export function ResumeManager({ resumes: initial, ocr }: { resumes: ResumeView[]; ocr: boolean }) {
   const resumes = usePolled("/api/v1/me/resumes", initial, anyReading);
 
   return (
     <div className="flex flex-col gap-8">
-      <UploadPanel />
+      <UploadPanel ocr={ocr} />
 
       <section aria-labelledby="resume-ledger-heading">
         <div className="flex items-baseline justify-between gap-3 border-b border-border-strong pb-2">
@@ -48,7 +48,7 @@ export function ResumeManager({ resumes: initial }: { resumes: ResumeView[] }) {
   );
 }
 
-function UploadPanel() {
+function UploadPanel({ ocr }: { ocr: boolean }) {
   const inputId = useId();
   const hintId = useId();
   const { inputRef, file, problem, pending, pick, submit } = useResumeUpload(() => {});
@@ -99,7 +99,7 @@ function UploadPanel() {
             {file ? <span className="break-all font-mono font-medium">{file.name}</span> : "Choose a PDF, or drop it here"}
           </label>
           <p id={hintId} className="pointer-events-none mt-1 font-mono text-xs text-ink-muted">
-            {file ? formatBytes(file.size) : "Text-based PDFs read best. Scanned ones go through OCR and take longer."}
+            {file ? formatBytes(file.size) : ocr ? "Text-based PDFs read best. Scanned ones go through OCR and take longer." : "Export it as text: scanned PDFs can't be read yet."}
           </p>
         </div>
 

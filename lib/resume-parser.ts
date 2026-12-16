@@ -66,7 +66,7 @@ export async function extractPdfPages(buffer: Buffer): Promise<string[]> {
 // to let OCR have a look before giving up.
 const OCR_FALLBACK_THRESHOLD = 40;
 
-export type ResumeTextResult = { pages: string[]; usedOcr: boolean; ocrError?: string };
+export type ResumeTextResult = { pages: string[]; usedOcr: boolean; ocrError?: string; /** No text layer, and OCR didn't help. */ scanned?: boolean };
 
 export async function extractResumeText(buffer: Buffer, filename: string): Promise<ResumeTextResult> {
   const pages = await extractPdfPages(buffer);
@@ -81,7 +81,7 @@ export async function extractResumeText(buffer: Buffer, filename: string): Promi
     // integrity check still runs and produces a normal rejection message,
     // rather than the OCR failure masking as an unrelated error.
     const message = err instanceof OcrError ? err.message : "OCR failed unexpectedly.";
-    return { pages, usedOcr: false, ocrError: message };
+    return { pages, usedOcr: false, ocrError: message, scanned: true };
   }
 }
 

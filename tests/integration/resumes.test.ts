@@ -46,7 +46,7 @@ describe("resume pipeline (real parser, real queue, local disk)", () => {
   });
 
   it("explains a scan without text when OCR is off", async () => {
-    expect(await outcome(pdf(makePdf([[]])))).toMatchObject({ status: "FAILED", error: expect.stringContaining("too little readable text") });
+    expect(await outcome(pdf(makePdf([[]])))).toMatchObject({ status: "FAILED", error: expect.stringContaining("can't read scans yet") });
   });
 
   it("explains a password-protected PDF", async () => {
