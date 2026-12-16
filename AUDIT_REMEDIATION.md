@@ -1,7 +1,8 @@
 # Audit remediation report
 
 What was done about the audit of 16 December 2026, on the branch `feat/audit-remediation`.
-Nothing has been pushed, deployed or applied to the existing development database.
+Nothing has been pushed or deployed. A second round, on 17 December, fixed eight remaining defects
+and tested eleven flows end to end; it comes first below.
 
 ## Summary
 
@@ -17,27 +18,57 @@ Nothing has been pushed, deployed or applied to the existing development databas
 
 ## Verification
 
-Run on Windows 11, Node 24.15 and PostgreSQL 16 in Docker, after the last change to application code.
+Run on Windows 11, Node 24.15 and PostgreSQL 16 in Docker, after the last change to the code.
 
 | Check | Result |
 |---|---|
 | `npm run typecheck`, `npm run lint` | Clean |
-| Unit tests | 372 of 372 passed, 37 files |
-| Integration tests, real PostgreSQL | 190 of 190 passed, 22 files |
-| Browser tests, Chromium on a production build | 17 of 17 passed |
+| Unit tests | 407 of 407 passed, 40 files |
+| Integration tests, real PostgreSQL | 222 of 222 passed, 26 files |
+| Browser tests, Chromium on a production build (`next start`) | 33 of 33 passed, 9 files |
 | `next build` | Passed (it is part of the browser run) |
-| Migrations on an empty database, then drift check | 11 applied, no difference |
-| Migration on a restored copy of the development database | Applied. Every existing row count unchanged, apart from one new audit entry and Prisma's own migration record |
-| Unsafe-link cleanup, on a database holding `javascript:` and `data:` links | Both removed and logged; the safe link kept |
+| Every page as a seeded member and a seeded admin | No console, hydration or server error |
+| `/api/v1/health`, `/api/v1/ready` | 200 |
+| Migrations on an empty database, then drift check | 12 applied, no difference |
+| New migration on a copy of the development database | Row counts unchanged, apart from one audit entry and Prisma's own record |
 | `npm audit --omit=dev` | 0 vulnerabilities |
-| Fresh clone, following the README | Works: real `npm install`, own PostgreSQL, `npm run demo`, and dev server plus worker. Five demo accounts opened 60 pages with no errors, and the worker read an uploaded resume |
 
-Baseline before the work: 287 unit and 124 integration tests, all passing, and no browser tests.
-Unit and integration tests together cover 88.6% of the lines in `lib/`, measured shortly before the final
-tests were added.
+Before any of this work there were 287 unit and 124 integration tests, and no browser tests.
 
-**Not run:** the Docker image build, because the disk was nearly full (`docker compose config`
-is valid), and the GitHub Actions workflow, because nothing was pushed.
+**Not run:** the Docker image build, because the disk was nearly full, and the GitHub Actions
+workflow, because nothing was pushed. The fresh-clone check from the first round was not repeated.
+
+## Second round: remaining defects
+
+| ID | Status | What changed | Covered by |
+|---|---|---|---|
+| F-01 Implied skills shown as named | Fixed | The skill it follows from is carried through the profile, grid, score explanation and API: "implied by React on their resume" | `skill-grid`, `skill-suggestions`, `integration/verification`, `e2e/onboarding` |
+| F-02 "Git" from a GitHub link | Fixed | Web and email addresses are ignored, and "GitHub" no longer counts as Git. A migration removes the false entries already stored and logs each one | `resume-matcher`, `integration/verification`, `e2e/onboarding` |
+| F-03 Raw UTC in notifications | Fixed | Times are stored as ISO and shown in the reader's zone; emails use the profile's zone. Older notifications display correctly too | `local-time`, `integration/notification-events`, `e2e/settings` |
+| F-04 OCR promised without OCR | Fixed | The upload pages mention OCR only when it is configured. Otherwise they say scans can't be read, and a scan fails with that reason | `integration/resumes`, `e2e/settings`, `e2e/onboarding` |
+| F-05 Time-zone list | Fixed | Searchable picker that starts at the browser's zone. Old names are accepted and saved under the current one; a migration renames stored values | `time-zones`, `integration/verification`, `e2e/settings` |
+| F-06 `lookingFor` limit | Fixed | The contract now states the rule: up to 20 accepted, the first five known skills kept, the rest returned in `rejected` with a reason | `openapi`, `integration/verification` |
+| F-07 Request ids | Fixed | Exactly one `x-request-id` on pages, redirects, 404s and API responses, and in the logs. Static files have none | `proxy`, `e2e/headers` |
+| F-08 Production CSP | Confirmed | No `unsafe-eval`, and no `unsafe-inline` for scripts, on seven pages under `next start` | `proxy`, `e2e/headers` |
+
+## Second round: eleven flows
+
+| # | Flow | Result | Proof |
+|---|---|---|---|
+| 1 | Demo seed | Pass, after a fix: a second run left extra job and audit rows | `integration/seed` |
+| 2 | Invites and join requests | Pass | `e2e/teams`, `e2e/journey`, `integration/invites`, `teams`, `team-lifecycle` |
+| 3 | Notifications | Pass | `integration/notification-events`, `notifications` |
+| 4 | Peer feedback | Pass | `integration/verification`, `feedback`, `api-v1-writes`, `e2e/journey` |
+| 5 | Recommendations from the seeded pool | Pass | `integration/seed`, `recommendations`, `team-formation-core` |
+| 6 | Admin console | Pass | `e2e/admin`, `e2e/pages`, `integration/api-matrix` |
+| 7 | Account deletion | Pass | `integration/verification`, `api-v1-writes`, `e2e/account` |
+| 8 | Authorization between members, API and server actions | Pass | `integration/isolation`, `api-matrix` |
+| 9 | Onboarding hydration, every step of both paths | Pass | `e2e/onboarding` |
+| 10 | GitHub sync | Pass, against a fake GitHub | `integration/github`, `verification`, `github-skills` |
+| 11 | Background jobs | Pass | `integration/jobs`, `jobs-core`, `e2e/admin` |
+
+These tests also turned up two smaller faults, both fixed: the audit log didn't record who accepted an invitation,
+and a unit test could start a worker on the database in `.env`. Unit tests now get an address that can't exist.
 
 ## Bugs
 
@@ -110,7 +141,10 @@ history, and actions that now answer a signed-out caller with a message instead 
 
 ## Database migration
 
-One new migration, `20261216120000_evidence_pipeline`. It drops no table or column and deletes no
+Two new migrations. `20261217120000_time_zone_names_and_git_evidence` only corrects data: it renames old
+time zones and removes the false "Git" entries, after logging them. The worker then recomputes those scores.
+
+`20261216120000_evidence_pipeline` drops no table or column and deletes no
 row. It adds `resumes`, `skill_evidence`, `github_connections` and `feedback_comments`, and fills them
 from existing data. It rewrites only unsafe project links, after logging them.
 
@@ -118,6 +152,8 @@ Old peer ratings map to 2, 3 and 5. The old code can't write feedback to the
 new schema, so **stop the old server before migrating**. A `pg_dump` backup is the way back.
 
 ## What was mocked or blocked
+
+Everything here is built and waits only for keys. None of it has been used live.
 
 | Integration | State | To enable it |
 |---|---|---|
@@ -128,6 +164,7 @@ new schema, so **stop the old server before migrating**. A `pg_dump` backup is t
 | Scanned resumes | The "can't read this" path is tested, OCR is not | `OCR_SPACE_API_KEY` |
 | Project analysis by LLM | The keyword fallback is tested | `OPENROUTER_API_KEY` |
 | Scheduled jobs on a host | Routes tested with a secret | `CRON_SECRET` |
+| Shared cache and rate limits | Memory fallback tested; needed for more than one instance | `REDIS_URL` |
 
 ## Known limitations
 

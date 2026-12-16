@@ -8,7 +8,7 @@ The machine-readable contract is served at **`GET /api/v1/openapi.json`**
 - **Auth**: the Auth.js session cookie (sign in through the web app). Roles come from the database.
 - **CSRF**: `POST/PUT/PATCH/DELETE` must be same-origin (`Origin` header) or come from a non-browser client.
 - **Envelope**: success `{ "data": …, "meta"?: … }`; failure
-  `{ "error": { "code", "message", "details"?, "requestId" } }`. Every response has `X-Request-Id`.
+  `{ "error": { "code", "message", "details"?, "requestId" } }`. Every response has `X-Request-Id`; send your own to trace a call.
 - **Errors**: 400 malformed · 401 not signed in · 403 forbidden / cross-site · 404 · 409 rule conflict
   (duplicate invite, full team, ended hackathon) · 422 validation (`details` lists fields) · 429 rate limited (`Retry-After`).
 - **Pagination**: keyset cursors (`meta.nextCursor`, pass back as `?cursor=`) on every long list.

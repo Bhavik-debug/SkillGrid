@@ -143,6 +143,10 @@ sync reads public data with the app's own credentials, so it can repeat weekly w
 user token. It sends the last ETag, waits as long as GitHub's rate-limit headers ask, and
 writes nothing if the person disconnects during the scan.
 
+**Skill matching.** Web and email addresses are blanked out before matching, so a GitHub link is not
+evidence of Git. "GitHub" still finds Git in the skill search, but never in a resume. A skill that only
+follows from another one stores which one (`impliedBy`), and every screen and API response says so.
+
 ## Notifications
 
 Domain transactions call `notify(tx, …)`, which validates the payload and
@@ -151,6 +155,17 @@ The worker applies per-type preferences (in-app / email), inserts with
 `skipDuplicates` on `dedupeKey`, and queues `email.send` for opted-in types.
 Links are validated as app-relative paths, so a notification can never become an
 open redirect.
+
+Times in a notification are stored as ISO 8601 and formatted when shown (`lib/local-time.ts`):
+in the reader's profile time zone, else the browser's. Emails and the API use the profile zone, else
+Asia/Kolkata. Time zones are saved under their current IANA name; older names such as
+`Asia/Calcutta` are accepted and translated (`lib/time-zones.ts`).
+
+## Request ids
+
+`proxy.ts` gives every response an `X-Request-Id`, apart from static files. A caller's own id is kept when it
+is well formed. The page, API route or server action behind the request logs the same id, and it is the
+reference shown in error messages.
 
 ## Caching
 

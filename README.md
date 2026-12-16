@@ -19,12 +19,12 @@ feature.
 |---|---|
 | Skill profiles | Open skill catalog with aliases ("ReactJS" → React), self-ratings, admin-reviewed requests for new skills |
 | Evidence scoring | Per-skill score from GitHub (45), peer ratings (25), resume (20), self (10); every point links to the evidence row behind it; score history with reasons |
-| Resumes | PDF read by a background job (OCR optional), catalog matching with page and snippet, several resumes with one active, retry on failure |
+| Resumes | PDF read by a background job (OCR optional), catalog matching with page and snippet, links and email addresses ignored, several resumes with one active, retry on failure |
 | GitHub | Proves account ownership with OAuth + PKCE, then a background job reads public, non-fork repositories. No token is stored |
 | Peer feedback | Teammates rate each other 1–5 for 30 days after a hackathon. Anonymous to the person rated; two raters are needed to verify a skill |
 | Discovery | Filter developers by skills (all must match), minimum score, availability, interests, hackathon; ranked in SQL, keyset pages |
 | Team formation | Prioritised needs (must / important / nice), ranked candidates with reasons, a greedy plan and, for up to 3 seats, the exact optimum next to it |
-| Hackathons | Feed import (Devfolio, Unstop, Devpost), admin create / edit / hide, search, status filters, reminders |
+| Hackathons | Feed import (Devfolio, Unstop, Devpost), admin create / edit / hide, search, status filters, reminders in each person's time zone |
 | Teams | Create, list, invite, request to join, accept / decline / cancel, invite expiry, lead hand-over, member removal |
 | Notifications | In-app inbox, unread badge, per-type in-app / email preferences, optional email (Resend) |
 | Admin | Skill requests (approve, merge, reject with a reason), hackathons, members (roles, suspension), feedback comments, job queue, audit log |
@@ -102,18 +102,27 @@ npm run worker                   # background jobs, in a second terminal
 ```
 
 Signing in needs Google OAuth credentials (redirect URI
-`http://localhost:3000/api/auth/callback/google`). Without them, run
-`npm run db:seed` to add the demo campus to this database and start with
-`DEMO_LOGIN=true npm run dev`, then open `/demo`. The seeder only writes to a database on
-this machine, and refuses one that already holds real accounts. `npm run db:seed:remove`
-deletes the demo rows and nothing else.
+`http://localhost:3000/api/auth/callback/google`). To look around without them, use
+`npm run demo` above, or put the demo campus in this database:
+
+```bash
+npm run db:seed                  # catalog plus demo campus; run it again to start the demo over
+npm run db:seed -- --with-real-users   # the same, in a database that has real accounts
+npm run db:seed:remove           # deletes the demo rows and nothing else
+```
+
+Then set `DEMO_LOGIN=true` in `.env`, restart `npm run dev` and open `/demo`. The seeder only
+writes to a database on this machine, and needs `--with-real-users` when real people are in it,
+because demo people then show up in their search results and recommendations. Running it twice
+gives the same rows as running it once.
 
 To become an admin, put your Google email in `ADMIN_EMAILS` before signing in.
 
 Without a separate worker, jobs still run: a small batch is drained right after
 each request that queued work (`after()`), and `/api/cron/jobs` drains on a schedule.
 
-Back up a database you care about before applying migrations:
+After pulling changes, run `npm run db:deploy`, then restart the dev server and the worker.
+Back up a database you care about first:
 
 ```bash
 docker compose exec postgres pg_dump -U skillgrid -Fc skillgrid > skillgrid.dump
@@ -155,15 +164,19 @@ npm run test:integration
 ```
 
 They cover every `/api/v1` endpoint (signed out, wrong role, cross-site, bad input),
-races between real transactions (last seat, double invite, double feedback), the job
-queue, the resume pipeline on generated PDFs, GitHub sync against a fake client, and
-account deletion.
+one member trying to read or change another's data through the API and through server actions,
+races between real transactions (last seat, double invite, double feedback), who is notified
+about what, the job queue, the resume pipeline on generated PDFs, GitHub sync against a fake
+client, the demo seed, and account deletion.
 
 **Browser tests** run Chromium against `next build && next start` on port 3200, with their
 own database (`skillgrid_e2e`, created when missing, emptied on every run). First time:
 `npx playwright install chromium`. Three members and an admin go from onboarding to a
-resume, GitHub, a team, an invitation, feedback and an approved skill request. Every page is
-also checked at phone and laptop width for overflow, script errors and WCAG A/AA rules (axe).
+resume, GitHub, a team, an invitation, feedback and an approved skill request. Other specs use
+the admin console, end invitations and memberships in every possible way, reload each onboarding
+step to catch hydration errors, and check request ids and the security policy. Every page is
+checked at phone and laptop width for overflow, script errors and WCAG A/AA rules (axe), then
+opened again as a member and an admin of the demo campus.
 Google sign-in is not exercised: the tests create the session row Auth.js would. GitHub is a
 local stand-in.
 
@@ -222,7 +235,7 @@ startup what is switched off:
 | `OPENROUTER_API_KEY` | Project analysis uses keyword matching |
 | `RESEND_API_KEY`, `EMAIL_FROM` | No email; in-app notifications only |
 | `BLOB_READ_WRITE_TOKEN` | Resumes go to `RESUME_STORAGE_DIR` (`.data/resumes` in development). Production with neither refuses uploads and says so |
-| `OCR_SPACE_API_KEY` | Scanned (image-only) PDFs can't be read |
+| `OCR_SPACE_API_KEY` | Scanned (image-only) PDFs can't be read; the upload page says so |
 | `GITHUB_CLIENT_ID/SECRET` | "GitHub isn't configured on this server" instead of a Connect button |
 | `CRON_SECRET` | Cron routes refuse all requests |
 

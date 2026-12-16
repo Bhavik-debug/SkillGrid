@@ -12,7 +12,7 @@ Each source earns a share (0..1) of a fixed number of points:
 |---|---|---|
 | GitHub | 45 | see below |
 | Peer ratings | 25 | `mean rating / 5`, times 0.6 while there is only one rater |
-| Resume | 20 | 1 when the skill is named, 0.5 when another skill only implies it (FastAPI ⇒ Python) |
+| Resume | 20 | 1 when the skill is named, 0.5 when another skill only implies it (FastAPI ⇒ Python). The grid, public profile and API name the other skill |
 | Self-rating | 10 | 0.5 just starting · 0.75 comfortable · 1 confident |
 
 Only the final sum is rounded. The profile score is the mean of the top five skill scores,
