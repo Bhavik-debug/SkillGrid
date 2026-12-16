@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { auth, signIn } from "@/auth";
-import { allowedEmailDomains, orgName, orgShortName } from "@/lib/config";
+import { allowedEmailDomains, demoLoginEnabled, orgName, orgShortName } from "@/lib/config";
 import { prisma } from "@/lib/prisma";
 import { Eyebrow, GoogleIcon, PrimaryButton, SecondaryButton } from "@/app/ui/primitives";
 import { EvidenceGrid, GridLegend, type GridRow } from "@/app/ui/EvidenceGrid";
@@ -215,6 +215,11 @@ export default async function LandingPage({
               )}
 
               <SignInButton />
+              {demoLoginEnabled() && (
+                <Link href="/demo" className="text-sm font-medium text-ink underline underline-offset-4 hover:text-trust">
+                  Use a demo account
+                </Link>
+              )}
               <p className="-mt-3 text-xs text-ink-muted">
                 {domains.length > 0 && `${orgShort} Google accounts only. `}Takes about a minute.
               </p>

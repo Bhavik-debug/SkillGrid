@@ -1,4 +1,5 @@
-import type { ChosenSkill, Priority } from "@/app/ui/skill-picker/SkillChips";
+import type { ChosenSkill } from "@/app/ui/skill-picker/SkillChips";
+import type { Priority } from "@/lib/priorities";
 import { weightsFromJson } from "@/lib/team-formation";
 
 /** A team's stored needs with display names and priorities, for the listing form and the team card. */

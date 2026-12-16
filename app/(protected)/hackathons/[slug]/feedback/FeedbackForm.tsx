@@ -157,9 +157,9 @@ export function FeedbackFlow({
         )}
       </section>
 
-      <div className="grid gap-6 sm:grid-cols-[15rem_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-[15rem_minmax(0,1fr)]">
         {/* Teammate rail */}
-        <nav aria-label="Teammates">
+        <nav aria-label="Teammates" className="min-w-0">
           <ol className="flex gap-2 overflow-x-auto pb-1 sm:flex-col sm:overflow-visible sm:pb-0">
             {mates.map((m, i) => {
               const s = statusOf(m);

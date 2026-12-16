@@ -407,6 +407,6 @@ export function whyNotPicked(rec: Recommendation, candidate: Candidate, ctx: Tea
   if (rec.breakdown.availability === 0) return "Their free days don't overlap with the team's.";
   const last = plan.picks[plan.picks.length - 1];
   return last
-    ? `Would add ${left} more points of coverage, but the seats went to people who rank higher overall (last pick: +${last.coverageGain}).`
-    : `Would add ${left} points of coverage.`;
+    ? `Would add ${left} more ${left === 1 ? "point" : "points"} of coverage, but the seats went to people who rank higher overall (last pick: +${last.coverageGain}).`
+    : `Would add ${left} ${left === 1 ? "point" : "points"} of coverage.`;
 }

@@ -1,16 +1,16 @@
-// Deterministic demo data for local development and benchmarks:
-//   npx tsx scripts/seed-demo.ts [users=300] [hackathons=12]
-// Requires the skill catalog (npx prisma db seed). Users are created with
-// @demo.skillgrid.local addresses; re-running removes the previous demo set
-// first. Refuses to run when NODE_ENV=production.
+// Bulk synthetic data for `npm run bench`, not for demos (use `npm run demo`):
+//   DATABASE_URL=...skillgrid_bench npm run bench:seed [users=300] [hackathons=12]
+// Scores are written directly, without evidence behind them. Only runs against
+// a local database whose name contains "bench".
 
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
+import { assertLocalDatabase } from "./local-db";
 
 const USERS = Number(process.argv[2] ?? 300);
 const HACKATHONS = Number(process.argv[3] ?? 12);
-const DOMAIN = "demo.skillgrid.local";
+const DOMAIN = "bench.skillgrid.local";
 const DAY = 86_400_000;
 
 // mulberry32: a tiny seeded PRNG so every run produces the same data.
@@ -31,11 +31,12 @@ const LAST = ["Sharma", "Iyer", "Khan", "Patel", "Gupta", "Das", "Reddy", "Singh
 const AVAIL = ["WEEKDAYS", "WEEKENDS", "BOTH", "FLEXIBLE"] as const;
 
 async function main() {
-  if (process.env.NODE_ENV === "production") throw new Error("Refusing to seed demo data in production.");
+  const target = assertLocalDatabase();
+  if (!target.includes("bench")) throw new Error(`Refusing: the database is "${target}", and this only writes to one whose name contains "bench".`);
   const catalog = await prisma.skill.findMany({ select: { id: true, slug: true }, orderBy: { slug: "asc" } });
-  if (catalog.length === 0) throw new Error("Seed the skill catalog first: npx prisma db seed");
+  if (catalog.length === 0) throw new Error("Seed the skill catalog first: npm run db:seed:catalog");
 
-  await prisma.hackathon.deleteMany({ where: { slug: { startsWith: "demo-" } } });
+  await prisma.hackathon.deleteMany({ where: { slug: { startsWith: "bench-" } } });
   await prisma.user.deleteMany({ where: { email: { endsWith: `@${DOMAIN}` } } });
 
   // Popular skills get picked far more often, like real profiles.
@@ -48,6 +49,7 @@ async function main() {
       data: {
         email: `dev${i}@${DOMAIN}`,
         name,
+        isDemo: true,
         profile: {
           create: {
             onboardingCompletedAt: new Date(),
@@ -80,11 +82,12 @@ async function main() {
     const start = Date.now() + (h - 4) * 5 * DAY;
     const hack = await prisma.hackathon.create({
       data: {
-        slug: `demo-${h}`,
-        name: `Demo Hackathon ${h + 1}`,
+        slug: `bench-${h}`,
+        name: `Bench Hackathon ${h + 1}`,
         startsAt: new Date(start),
         endsAt: new Date(start + 2 * DAY),
         teamSizeMax: 4,
+        isDemo: true,
         location: h % 2 ? "Online" : "Bengaluru",
       },
     });

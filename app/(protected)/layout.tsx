@@ -23,6 +23,7 @@ export default async function ProtectedLayout({
 
   const profile = await prisma.profile.findUnique({
     where: { userId: user.id },
+    select: { onboardingCompletedAt: true, user: { select: { isDemo: true } } },
   });
   if (!profile?.onboardingCompletedAt) {
     redirect("/onboarding");
@@ -32,6 +33,11 @@ export default async function ProtectedLayout({
   return (
     <>
       <NavBar />
+      {profile.user.isDemo && (
+        <p className="border-b border-border bg-surface-alt px-4 py-2 text-center text-xs text-ink">
+          Demo account. The people, teams and evidence you see are made up.
+        </p>
+      )}
       {children}
     </>
   );

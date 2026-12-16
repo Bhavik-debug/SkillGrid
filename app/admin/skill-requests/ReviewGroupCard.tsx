@@ -12,6 +12,9 @@ import { approveAction, mergeAction, rejectAction, type ReviewActionState } from
 const inputClass =
   "rounded-theme-sm border border-border-strong bg-surface px-2.5 py-1.5 text-sm text-ink focus:border-trust focus:outline-none focus:ring-2 focus:ring-trust/25";
 
+// Fixed locale and zone: the server and the browser must print the same text.
+const dateFormat = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium" });
+
 export function ReviewGroupCard({ group }: { group: QueueGroup }) {
   const [approveState, approve, approving] = useActionState<ReviewActionState, FormData>(approveAction, null);
   const [mergeState, merge, merging] = useActionState<ReviewActionState, FormData>(mergeAction, null);
@@ -26,7 +29,7 @@ export function ReviewGroupCard({ group }: { group: QueueGroup }) {
         <h2 className="text-lg font-semibold text-ink">{group.displayName}</h2>
         <p className="font-mono text-xs text-ink-muted">
           {group.reporters} {group.reporters === 1 ? "reporter" : "reporters"} · since{" "}
-          {new Date(group.oldest).toLocaleDateString()}
+          {dateFormat.format(new Date(group.oldest))}
         </p>
       </header>
 

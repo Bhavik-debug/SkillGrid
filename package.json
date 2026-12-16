@@ -15,8 +15,11 @@
     "typecheck": "next typegen && tsc --noEmit",
     "worker": "tsx scripts/worker.ts",
     "db:deploy": "prisma migrate deploy",
-    "db:seed": "prisma db seed",
-    "db:seed:demo": "tsx scripts/seed-demo.ts",
+    "db:seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
+    "db:seed:catalog": "prisma db seed",
+    "db:seed:remove": "tsx --env-file-if-exists=.env prisma/seed.ts --remove",
+    "demo": "tsx scripts/demo.ts",
+    "bench:seed": "tsx scripts/seed-bench.ts",
     "bench": "tsx scripts/bench.ts",
     "test:all": "vitest run && vitest run -c vitest.integration.config.mts",
     "openapi": "tsx scripts/openapi.ts"
@@ -54,6 +57,6 @@
     "deepmerge-ts": "^8.0.0"
   },
   "prisma": {
-    "seed": "tsx prisma/seed.ts"
+    "seed": "tsx prisma/seed-catalog.ts"
   }
 }

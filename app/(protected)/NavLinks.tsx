@@ -44,7 +44,7 @@ export function NavLinks({
               <Link
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className={`relative flex items-center gap-2 rounded-theme-sm px-2.5 py-1.5 text-sm font-medium transition-colors ${
+                className={`relative flex items-center gap-1.5 whitespace-nowrap rounded-theme-sm px-2 py-1.5 text-sm font-medium transition-colors ${
                   active ? "text-ink" : "text-ink-muted hover:bg-white/10 hover:text-ink"
                 }`}
               >

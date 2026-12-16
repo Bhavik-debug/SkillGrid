@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 
+import { PRIORITY_LABELS, type Priority } from "@/lib/priorities";
+
 import { SkillSearch } from "./SkillSearch";
 
-export const PRIORITY_LABELS = { 3: "Must have", 2: "Important", 1: "Nice to have" } as const;
-export type Priority = keyof typeof PRIORITY_LABELS;
 export type ChosenSkill = { slug: string; name: string; priority?: Priority };
 
 /**

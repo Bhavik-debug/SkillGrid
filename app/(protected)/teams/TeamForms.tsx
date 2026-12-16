@@ -5,7 +5,8 @@ import { useActionState } from "react";
 
 import { Avatar } from "@/app/ui/Avatar";
 import { EvidenceStrip } from "@/app/ui/EvidenceGrid";
-import { SkillChips, PRIORITY_LABELS, type ChosenSkill } from "@/app/ui/skill-picker/SkillChips";
+import { SkillChips, type ChosenSkill } from "@/app/ui/skill-picker/SkillChips";
+import { PRIORITY_LABELS } from "@/lib/priorities";
 import { Eyebrow, Pill, PrimaryButton, SecondaryButton, SectionCard } from "@/app/ui/primitives";
 import type { HackathonPhase } from "@/lib/team-rules";
 import type { TeamMemberView } from "@/lib/teams";

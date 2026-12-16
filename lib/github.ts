@@ -20,7 +20,7 @@ import { PermanentJobError, RetryAfterError } from "@/lib/jobs/core";
 import type { JobRun } from "@/lib/jobs/handlers";
 import { enqueue } from "@/lib/jobs/queue";
 import { prisma } from "@/lib/prisma";
-import { notFound } from "@/lib/server/errors";
+import { conflict, notFound } from "@/lib/server/errors";
 import { logger } from "@/lib/server/logger";
 import { currentContext, shortRef } from "@/lib/server/request-context";
 import { getCatalog, isUniqueViolation, resolveGithubLanguage } from "@/lib/skill-catalog";
@@ -148,6 +148,9 @@ export async function connectGithub(userId: string, identity: GithubIdentity): P
 
 /** "Sync now". */
 export async function requestGithubSync(userId: string): Promise<void> {
+  // The made-up name on a demo account could belong to somebody on GitHub.
+  const { isDemo } = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { isDemo: true } });
+  if (isDemo) throw conflict("This demo account's GitHub evidence is made up, so there is nothing to sync.");
   await prisma.$transaction(async (tx) => {
     const { count } = await tx.githubConnection.updateMany({
       where: { userId },

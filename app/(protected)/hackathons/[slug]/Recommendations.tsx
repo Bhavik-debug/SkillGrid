@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { PRIORITY_LABELS, type Priority } from "@/app/ui/skill-picker/SkillChips";
+import { PRIORITY_LABELS, type Priority } from "@/lib/priorities";
 import { Empty, Pill, SectionCard } from "@/app/ui/primitives";
 import { recommendForTeam, type TeamRecommendations } from "@/lib/team-formation";
 import { MAX_EXACT_SLOTS } from "@/lib/team-formation-core";
@@ -14,7 +14,7 @@ const linkClass = "font-medium text-trust-strong underline underline-offset-4 ho
 function SkillMatrix({ r, slug }: { r: TeamRecommendations; slug: string }) {
   const find = (skill: string) => `/dashboard/teammates?skill=${encodeURIComponent(skill)}&hackathon=${encodeURIComponent(slug)}`;
   return (
-    <div className="overflow-x-auto">
+    <div className="relative overflow-x-auto">
       <table className="w-full min-w-[420px] text-sm">
         <caption className="pb-2 text-left text-xs text-ink-muted">
           Your team against what it needs. A skill is covered at a score of {r.target}. ✓ is verified,

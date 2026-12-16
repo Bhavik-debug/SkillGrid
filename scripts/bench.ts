@@ -1,5 +1,5 @@
 // Measures the hot read paths against whatever DATABASE_URL points at
-// (seed it with scripts/seed-demo.ts first). Prints p50/p95 over N runs and
+// (fill it with `npm run bench:seed` first). Prints p50/p95 over N runs and
 // the Postgres plan for the discovery query. Numbers are environment-specific:
 // rerun on your own hardware rather than quoting these as absolutes.
 //
