@@ -132,6 +132,7 @@ export async function syncHackathons(
         endsAt: true,
         teamSizeMin: true,
         teamSizeMax: true,
+        adminEditedAt: true,
         _count: { select: { teams: true } },
       },
     });
@@ -158,7 +159,8 @@ export async function syncHackathons(
     let updated = 0;
     for (const h of current) {
       const row = known.get(h.externalId);
-      if (!row) continue;
+      // An admin corrected this one by hand; the feed must not undo that.
+      if (!row || row.adminEditedAt) continue;
       const sizesLocked = row._count.teams > 0;
       const changed =
         row.name !== h.name ||

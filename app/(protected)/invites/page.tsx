@@ -7,7 +7,7 @@ import { listInvitesForUser, type InviteListRow } from "@/lib/teams";
 import { InviteRow } from "./InviteRow";
 
 export const metadata: Metadata = {
-  title: "SkillGrid – Invites",
+  title: "Invites",
 };
 
 function sentLine(row: InviteListRow): string {

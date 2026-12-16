@@ -6,13 +6,17 @@ import { usePathname } from "next/navigation";
 const LINKS = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/hackathons", label: "Hackathons" },
-  { href: "/teams", label: "Teams" },
+  { href: "/dashboard/teammates", label: "Find teammates" },
+  { href: "/dashboard/teams", label: "Find a team" },
+  { href: "/teams", label: "My teams" },
   { href: "/invites", label: "Invites" },
   { href: "/notifications", label: "Inbox" },
   { href: "/profile", label: "Profile" },
 ];
 
 function isActive(pathname: string, href: string) {
+  // /dashboard/teammates and /dashboard/teams have links of their own.
+  if (href === "/dashboard") return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 

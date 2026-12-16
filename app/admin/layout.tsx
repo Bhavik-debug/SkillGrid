@@ -6,6 +6,8 @@ import { getAdminUser } from "@/lib/admin";
 const LINKS = [
   { href: "/admin/skill-requests", label: "Skill requests" },
   { href: "/admin/hackathons", label: "Hackathons" },
+  { href: "/admin/users", label: "Users" },
+  { href: "/admin/feedback", label: "Feedback comments" },
   { href: "/admin/operations", label: "Operations" },
 ];
 

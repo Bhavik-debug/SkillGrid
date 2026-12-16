@@ -1,7 +1,10 @@
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { touchLastActive } from "@/lib/profiles";
+import { getSessionUser } from "@/lib/server/authz";
+import { logger } from "@/lib/server/logger";
 
 import { NavBar } from "./NavBar";
 
@@ -12,17 +15,19 @@ export default async function ProtectedLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await auth();
-  if (!session?.user?.id) {
+  // Reads the user row, so a suspended account is turned away even with a live session.
+  const user = await getSessionUser();
+  if (!user) {
     redirect("/");
   }
 
   const profile = await prisma.profile.findUnique({
-    where: { userId: session.user.id },
+    where: { userId: user.id },
   });
   if (!profile?.onboardingCompletedAt) {
     redirect("/onboarding");
   }
+  after(() => touchLastActive(user.id).catch((err) => logger.warn("last-active update failed", { err })));
 
   return (
     <>

@@ -1,14 +1,19 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
+
+import { orgName } from "@/lib/config";
 
 import { CONTACT_URL, LegalPage } from "../LegalPage";
 
-export const metadata: Metadata = { title: "Privacy Policy · SkillGrid" };
+export const metadata: Metadata = { title: "Privacy Policy" };
 
-export default function PrivacyPage() {
+export default async function PrivacyPage() {
+  // Rendered per request, so the community name is current and scripts carry the CSP nonce.
+  await connection();
   return (
-    <LegalPage title="Privacy Policy" updated="25 November 2026">
+    <LegalPage title="Privacy Policy" updated="16 December 2026">
       <p>
-        SkillGrid is a student project built at Thapar Institute of Engineering &amp; Technology
+        SkillGrid is a student project built at {orgName()}
         to help students find hackathon teammates based on evidence of their skills. This policy
         explains what we collect, why, and what you can do about it.
       </p>
@@ -27,8 +32,9 @@ export default function PrivacyPage() {
         </li>
         <li>
           <strong>Your GitHub username and public repositories</strong>, if you choose to connect
-          GitHub. We read your profile and repository languages once to find skill evidence. We
-          do not store your GitHub access token.
+          GitHub. We read your public repositories&apos; languages, topics and last push dates when you
+          connect and about once a week after that, to find skill evidence. We do not store your
+          GitHub access token. Disconnecting removes this evidence.
         </li>
         <li>
           <strong>What you enter in the app</strong>: profile details, skill ratings, interests,
@@ -52,15 +58,18 @@ export default function PrivacyPage() {
       <p>
         Other signed-in students can see your name, picture, skills, evidence levels and team
         activity. Your resume file is never shown to others, and your email is not shown in
-        teammate listings (members of your own team may see it). Peer
-        feedback is shown in aggregate as evidence, not attributed to the person who gave it.
-        Project administrators can review reported skills to keep the catalogue accurate.
+        teammate listings or on your public profile. Ratings from teammates are averaged and
+        never show who gave them. Comments you write are shown to the teammate they are about
+        without your name, though they may recognise you from what you say.
+        Administrators can see account names and emails, review requested skills, and see who
+        wrote a comment so they can deal with abuse.
       </p>
 
       <h2>Services that process data for us</h2>
       <ul>
         <li><strong>Google</strong> for sign-in.</li>
-        <li><strong>Vercel</strong> for hosting and private resume file storage.</li>
+        <li>Our <strong>hosting provider</strong> for running the app and storing resume files privately.</li>
+        <li><strong>Resend</strong>, only if email notifications are switched on, to send them.</li>
         <li>Our <strong>PostgreSQL database provider</strong> for account and profile data.</li>
         <li><strong>GitHub</strong>, only if you connect it.</li>
         <li>
@@ -84,10 +93,11 @@ export default function PrivacyPage() {
 
       <h2>Keeping and deleting your data</h2>
       <p>
-        We keep your data while your account exists. You can ask us to delete your account and
-        everything linked to it (profile, resume, skills, teams and feedback) at any time by
-        opening a request on our <a href={CONTACT_URL}>project issue tracker</a>. Do not post
-        personal details in the issue itself; we will follow up with you.
+        We keep your data while your account exists. You can download it or delete your account at
+        any time from <strong>Profile, Edit profile</strong>. Deleting removes your profile, resumes,
+        skills, evidence, notifications and team memberships straight away. Ratings you gave your
+        teammates still count towards their scores, and comments stay with the person they were
+        written for, but neither is linked to you any more.
       </p>
 
       <h2>Changes</h2>

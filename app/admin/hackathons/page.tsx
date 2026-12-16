@@ -2,17 +2,20 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { SafeExternalLink } from "@/app/ui/SafeExternalLink";
 import { Empty, Eyebrow, Pill } from "@/app/ui/primitives";
 import { getAdminUser } from "@/lib/admin";
 import { SOURCE_LABEL, isFeedSource } from "@/lib/hackathon-feeds-core";
-import { prisma } from "@/lib/prisma";
+import { listHackathonsForAdmin, type AdminHackathon } from "@/lib/hackathon-admin";
+import { requireAdmin } from "@/lib/server/authz";
 
+import { AdminForm } from "../AdminForm";
 import { publishAllPendingAction, setVisibilityAction } from "./actions";
 import { HackathonForm } from "./HackathonForm";
 import { SyncButton } from "./SyncButton";
 
 export const metadata: Metadata = {
-  title: "SkillGrid – Hackathons",
+  title: "Hackathons",
 };
 
 const dateFormat = new Intl.DateTimeFormat("en-IN", {
@@ -21,40 +24,20 @@ const dateFormat = new Intl.DateTimeFormat("en-IN", {
   timeStyle: "short",
 });
 
-const smallButton =
-  "rounded-theme-sm border border-border-strong bg-surface px-2.5 py-1 text-xs font-semibold text-ink transition-colors hover:border-ink hover:bg-surface-alt";
+type Row = AdminHackathon;
 
-type Row = {
-  id: string;
-  slug: string;
-  name: string;
-  startsAt: Date;
-  endsAt: Date;
-  teamSizeMin: number;
-  teamSizeMax: number;
-  source: string | null;
-  url: string | null;
-  location: string | null;
-  visibility: "PUBLISHED" | "PENDING" | "HIDDEN";
-  _count: { teams: number };
-};
+/** "2026-12-16T09:30" in IST, for datetime-local inputs. */
+const istInput = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 16);
 
-function VisibilityButton({ id, to, label }: { id: string; to: Row["visibility"]; label: string }) {
-  return (
-    <form action={setVisibilityAction}>
-      <input type="hidden" name="id" value={id} />
-      <input type="hidden" name="visibility" value={to} />
-      <button type="submit" className={smallButton}>
-        {label}
-      </button>
-    </form>
-  );
+function VisibilityButton({ id, to, label }: { id: string; to: "PUBLISHED" | "HIDDEN"; label: string }) {
+  return <AdminForm action={setVisibilityAction} values={{ id, visibility: to }} label={label} />;
 }
 
 function HackathonItem({ h }: { h: Row }) {
   const source = isFeedSource(h.source) ? SOURCE_LABEL[h.source] : "Admin";
   return (
-    <li className="flex flex-col gap-2 rounded-theme-lg border border-border bg-surface px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
+    <li className="flex flex-col gap-3 rounded-theme-lg border border-border bg-surface px-5 py-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-base font-semibold text-ink">
@@ -67,6 +50,8 @@ function HackathonItem({ h }: { h: Row }) {
             )}
           </h3>
           <Pill tone={h.source ? "warm" : "neutral"}>{source}</Pill>
+          {h.adminEditedAt && <Pill>Edited by hand</Pill>}
+          {h.isDemo && <Pill>Demo</Pill>}
         </div>
         <p className="mt-1 text-sm text-ink-muted">
           {dateFormat.format(h.startsAt)} to {dateFormat.format(h.endsAt)} IST
@@ -78,9 +63,9 @@ function HackathonItem({ h }: { h: Row }) {
           {h.url && (
             <>
               {" · "}
-              <a href={h.url} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">
+              <SafeExternalLink href={h.url} className="underline-offset-2 hover:underline">
                 source ↗
-              </a>
+              </SafeExternalLink>
             </>
           )}
         </p>
@@ -90,6 +75,24 @@ function HackathonItem({ h }: { h: Row }) {
         {h.visibility !== "HIDDEN" && <VisibilityButton id={h.id} to="HIDDEN" label="Hide" />}
         {h.visibility === "HIDDEN" && <VisibilityButton id={h.id} to="PUBLISHED" label="Restore" />}
       </div>
+      </div>
+      <details>
+        <summary className="cursor-pointer text-xs font-semibold text-ink-muted hover:text-ink">Edit details</summary>
+        <div className="mt-3">
+          <HackathonForm
+            hackathon={{
+              id: h.id,
+              name: h.name,
+              startsAt: istInput(h.startsAt),
+              endsAt: istInput(h.endsAt),
+              teamSizeMin: h.teamSizeMin,
+              teamSizeMax: h.teamSizeMax,
+              location: h.location ?? "",
+              url: h.url ?? "",
+            }}
+          />
+        </div>
+      </details>
     </li>
   );
 }
@@ -129,25 +132,7 @@ function Group({
 // Access is enforced by app/admin/layout.tsx, re-checked here and in the actions.
 export default async function AdminHackathonsPage() {
   if (!(await getAdminUser())) notFound();
-  // Imported hackathons that have ended are only clutter here; admin-created ones stay listed.
-  const hackathons: Row[] = await prisma.hackathon.findMany({
-    where: { OR: [{ source: null }, { endsAt: { gt: new Date() } }] },
-    orderBy: { startsAt: "asc" },
-    select: {
-      id: true,
-      slug: true,
-      name: true,
-      startsAt: true,
-      endsAt: true,
-      teamSizeMin: true,
-      teamSizeMax: true,
-      source: true,
-      url: true,
-      location: true,
-      visibility: true,
-      _count: { select: { teams: true } },
-    },
-  });
+  const hackathons = await listHackathonsForAdmin(await requireAdmin());
   const pending = hackathons.filter((h) => h.visibility === "PENDING");
   const published = hackathons.filter((h) => h.visibility === "PUBLISHED");
   const hidden = hackathons.filter((h) => h.visibility === "HIDDEN");
@@ -172,11 +157,7 @@ export default async function AdminHackathonsPage() {
         empty="Nothing waiting for review."
         action={
           pending.length > 0 && (
-            <form action={publishAllPendingAction}>
-              <button type="submit" className={smallButton}>
-                Publish all {pending.length}
-              </button>
-            </form>
+            <AdminForm action={publishAllPendingAction} values={{}} label={`Publish all ${pending.length}`} />
           )
         }
       />

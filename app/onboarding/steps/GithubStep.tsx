@@ -2,21 +2,20 @@
 
 import { ConnectGithubButton } from "@/app/ui/ConnectGithubButton";
 import { TrustBadge } from "@/app/ui/primitives";
+import type { GithubStatus } from "@/lib/github";
 import { StepShell } from "./StepShell";
 
-// Real GitHub OAuth (see app/api/github) -- connecting mid-wizard means a
-// full-page redirect off-site to GitHub and back, so OnboardingWizard
-// persists its state across that round-trip (sessionStorage) and restores
-// `username`/`connectionError` from the callback's redirect query params.
+// Connecting leaves the site for GitHub's consent screen and comes back here.
+// The sync that follows runs in the background, so nobody waits for it.
 export function GithubStep({
-  username,
+  status,
   connectionError,
   onContinue,
   onSkip,
   onBack,
 }: {
-  username: string | null;
-  connectionError: boolean;
+  status: GithubStatus | null;
+  connectionError: string | null;
   onContinue: () => void;
   onSkip: () => void;
   onBack?: () => void;
@@ -32,21 +31,20 @@ export function GithubStep({
       <div className="flex flex-col gap-4">
         {connectionError && (
           <p role="alert" className="rounded-theme-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
-            GitHub didn&apos;t connect. Try again, and approve access on GitHub&apos;s screen when it opens. You can
-            also skip this and connect later from your profile.
+            {connectionError} You can also skip this and connect later from your profile.
           </p>
         )}
 
         <div
           className={`flex flex-col gap-4 rounded-theme-md border p-4 sm:flex-row sm:items-center sm:justify-between ${
-            username ? "border-trust/30 bg-trust/[0.06]" : "border-border bg-surface-alt/40"
+            status ? "border-trust/30 bg-trust/[0.06]" : "border-border bg-surface-alt/40"
           }`}
         >
           <div className="flex flex-col gap-1.5">
-            {username ? (
+            {status ? (
               <>
-                <TrustBadge className="self-start">Connected as @{username}</TrustBadge>
-                <p className="text-sm text-ink-muted">Skills from your repos will show up as evidence on your grid.</p>
+                <TrustBadge className="self-start">Connected as @{status.username}</TrustBadge>
+                <p className="text-sm text-ink-muted">{describe(status)}</p>
               </>
             ) : (
               <>
@@ -57,11 +55,17 @@ export function GithubStep({
               </>
             )}
           </div>
-          {!username && <ConnectGithubButton returnTo="/onboarding" className="shrink-0" />}
+          {!status && <ConnectGithubButton returnTo="/onboarding" className="shrink-0" />}
         </div>
 
         <p className="text-xs text-ink-muted">We only read your public profile and repos. Nothing is posted on your behalf.</p>
       </div>
     </StepShell>
   );
+}
+
+function describe(s: GithubStatus): string {
+  if (s.status === "FAILED") return s.error ?? "We couldn't read your repositories yet. We'll keep trying.";
+  if (s.status !== "OK") return "Reading your public repositories. You can carry on; this finishes in the background.";
+  return `${s.skillCount} ${s.skillCount === 1 ? "skill" : "skills"} found in ${s.repoCount} public ${s.repoCount === 1 ? "repository" : "repositories"}.`;
 }

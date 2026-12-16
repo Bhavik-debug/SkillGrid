@@ -121,12 +121,16 @@ export function ReviewGroupCard({ group }: { group: QueueGroup }) {
           </SecondaryButton>
         </form>
 
-        <form action={reject}>
+        <form action={reject} className="flex flex-wrap items-end gap-3 rounded-theme-md border border-border p-3">
           <input type="hidden" name="key" value={group.key} />
+          <label className="flex min-w-[14rem] flex-1 flex-col gap-1 text-xs font-medium">
+            Reason for rejecting (shown to the people who asked)
+            <input name="reason" required minLength={3} maxLength={300} placeholder="It's a company, not a skill" className={inputClass} />
+          </label>
           <button
             type="submit"
             disabled={rejecting}
-            className="rounded-theme-sm text-xs font-semibold text-danger underline underline-offset-4 disabled:opacity-40"
+            className="rounded-theme-sm py-2 text-xs font-semibold text-danger underline underline-offset-4 disabled:opacity-40"
           >
             {rejecting ? "Rejecting…" : "Reject all reports for this skill"}
           </button>

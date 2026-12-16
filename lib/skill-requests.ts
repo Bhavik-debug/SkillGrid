@@ -16,9 +16,9 @@ export async function listOpenReports(userId: string): Promise<OpenReport[]> {
   const rows = await prisma.skillRequest.findMany({
     where: { userId, status: { in: ["PENDING", "REJECTED"] } },
     orderBy: { createdAt: "asc" },
-    select: { id: true, rawName: true, status: true },
+    select: { id: true, rawName: true, status: true, rejectReason: true },
   });
-  return rows.map((r) => ({ id: r.id, rawName: r.rawName, status: r.status === "REJECTED" ? "REJECTED" : "PENDING" }));
+  return rows.map((r) => ({ id: r.id, rawName: r.rawName, status: r.status === "REJECTED" ? "REJECTED" : "PENDING", reason: r.rejectReason }));
 }
 
 export async function reportSkill(userId: string, input: ReportInput): Promise<ReportResult> {

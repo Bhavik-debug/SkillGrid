@@ -4,9 +4,10 @@ import { Empty, Eyebrow, SectionCard, StatCard } from "@/app/ui/primitives";
 import { queueStats } from "@/lib/jobs/queue";
 import { prisma } from "@/lib/prisma";
 
+import { AdminForm } from "../AdminForm";
 import { retryJobAction } from "./actions";
 
-export const metadata: Metadata = { title: "SkillGrid – Operations" };
+export const metadata: Metadata = { title: "Operations" };
 
 const fmt = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" });
 
@@ -69,12 +70,7 @@ export default async function OperationsPage() {
                   </p>
                   <p className="truncate text-xs text-danger">{j.lastError}</p>
                 </div>
-                <form action={retryJobAction}>
-                  <input type="hidden" name="id" value={j.id} />
-                  <button type="submit" className="rounded-theme-sm border border-border-strong px-2.5 py-1 text-xs font-semibold text-ink hover:bg-surface-alt">
-                    Retry
-                  </button>
-                </form>
+                <AdminForm action={retryJobAction} values={{ id: j.id }} label="Retry" />
               </li>
             ))}
           </ul>

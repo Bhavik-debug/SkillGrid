@@ -1,179 +1,186 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useState } from "react";
 
-import { checkResumeAction, type ResumeCheckState } from "../actions";
-import { PrimaryButton, TrustBadge } from "@/app/ui/primitives";
+import { retryResumeAction } from "@/app/(protected)/profile/resume/actions";
+import { Pill, PrimaryButton, SecondaryButton, TrustBadge } from "@/app/ui/primitives";
+import { useResumeUpload } from "@/app/ui/use-resume-upload";
+import type { ResumeView } from "@/lib/resumes";
 
 import { ArrowRight, StepCard, StepFooter, StepHeading } from "./StepShell";
 
-const MAX_RESUME_BYTES = 5 * 1024 * 1024;
-
-// Spec section 4.1: upload -> fast integrity check (blocking). On pass,
-// checkResumeAction also runs the keyword-based slow parse inline (see
-// lib/resume-parser.ts) and we advance immediately with the result.
+/**
+ * Upload, then follow the file while it is read in the background. Reading
+ * never blocks setup: "Continue" works as soon as the file is stored.
+ */
 export function ResumeStep({
-  onPassed,
+  resume,
+  onContinue,
   onSwitchToManual,
 }: {
-  onPassed: (result: { fileUrl: string; evidenceId: string; extractedSkills: string[]; usedOcr: boolean }) => void;
+  /** The latest upload, kept up to date by the wizard. */
+  resume: ResumeView | null;
+  onContinue: () => void;
   onSwitchToManual: () => void;
 }) {
-  const [state, formAction, isPending] = useActionState<ResumeCheckState, FormData>(
-    async (prev, formData) => {
-      const result = await checkResumeAction(prev, formData);
-      if (result.status === "ok") {
-        onPassed({
-          fileUrl: result.fileUrl,
-          evidenceId: result.evidenceId,
-          extractedSkills: result.extractedSkills,
-          usedOcr: result.usedOcr,
-        });
-      }
-      return result;
-    },
-    { status: "idle" },
-  );
-  const [clientError, setClientError] = useState<string | null>(null);
-  // Display-only: the chosen file's name/size for the dropzone. The file
-  // itself always lives in the <input>, which is what the form submits.
-  const [picked, setPicked] = useState<{ name: string; size: number } | null>(null);
+  const [replacing, setReplacing] = useState(false);
+  const { inputRef, file, problem, pending, pick, submit } = useResumeUpload(() => setReplacing(false));
   const [dragging, setDragging] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
 
-  function validate(file: File | undefined) {
-    if (!file) {
-      setClientError(null);
-      setPicked(null);
-      return;
-    }
-    setPicked({ name: file.name, size: file.size });
-    if (file.size > MAX_RESUME_BYTES) {
-      setClientError("That file is over 5MB. Export a smaller PDF and try again.");
-    } else if (file.type !== "application/pdf") {
-      setClientError("That file isn't a PDF. Save your resume as a PDF and choose it again.");
-    } else {
-      setClientError(null);
-    }
-  }
-
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    validate(e.target.files?.[0]);
-  }
-
-  // Dropping a file onto the zone hands it to the real <input> so the form
-  // submits it exactly as if it had been picked from the dialog.
-  function handleDrop(e: React.DragEvent<HTMLLabelElement>) {
-    e.preventDefault();
-    setDragging(false);
-    if (isPending) return;
-    const file = e.dataTransfer.files?.[0];
-    const input = inputRef.current;
-    if (!file || !input) return;
-    const transfer = new DataTransfer();
-    transfer.items.add(file);
-    input.files = transfer.files;
-    validate(file);
-  }
-
-  const hasError = !!clientError || state.status === "error";
+  const reading = resume?.status === "PENDING" || resume?.status === "PROCESSING";
+  const showUpload = !resume || replacing || resume.status === "FAILED";
+  // One message at a time. A newly chosen file replaces the last attempt's error.
+  const error = problem ?? (!file && !pending && resume?.status === "FAILED" ? resume.error : null);
 
   return (
     <StepCard>
       <StepHeading
         title="Upload your resume"
         description="PDF only, up to 5MB. We check it's really a resume, then pull skill tags from it."
-        aside={<TrustBadge pending={state.status !== "ok"}>Counts as evidence</TrustBadge>}
+        aside={<TrustBadge pending={resume?.status !== "DONE"}>Counts as evidence</TrustBadge>}
       />
 
-      {/* React resets the form after the action runs, which clears the
-          file input -- so the display state is cleared alongside it. */}
-      <form action={formAction} onReset={() => setPicked(null)}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (showUpload) submit();
+          else onContinue();
+        }}
+      >
         <div className="flex flex-col gap-4 px-5 pb-6 sm:px-7">
-          <label
-            onDragOver={(e) => {
-              e.preventDefault();
-              if (!isPending) setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={handleDrop}
-            className={`group relative flex flex-col items-center gap-4 rounded-theme-md border-2 border-dashed px-5 py-9 text-center transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-trust ${
-              isPending
-                ? "cursor-wait border-trust/40 bg-trust/[0.04]"
-                : "cursor-pointer " +
-                  (dragging
-                  ? "border-trust bg-trust/[0.06]"
-                  : hasError
-                    ? "border-danger/50 bg-surface hover:border-danger"
-                    : picked
-                      ? "border-trust/50 bg-surface hover:border-trust"
-                      : "border-border-strong bg-surface-alt/30 hover:border-ink-muted")
-            }`}
-          >
-            <input
-              ref={inputRef}
-              name="resume"
-              type="file"
-              accept=".pdf,application/pdf"
-              required
-              onChange={handleFileChange}
-              className="sr-only"
-            />
-
-            <ScanCells active={isPending} filled={!!picked && !hasError} />
-
-            {isPending ? (
-              <span className="flex flex-col gap-1" role="status">
-                <span className="font-semibold">Checking your resume…</span>
-                <span className="text-sm text-ink-muted">Reading it and matching skills. This takes a few seconds.</span>
-              </span>
-            ) : picked ? (
-              <span className="flex max-w-full flex-col gap-1">
-                <span className="truncate font-semibold">{picked.name}</span>
-                <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted">
-                  {formatSize(picked.size)} · <span className="text-ink underline underline-offset-2">Choose a different file</span>
+          {showUpload ? (
+            <label
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (!pending) setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                if (!pending && e.dataTransfer.files[0]) pick(e.dataTransfer.files[0]);
+              }}
+              className={`group relative flex flex-col items-center gap-4 rounded-theme-md border-2 border-dashed px-5 py-9 text-center transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-trust ${
+                pending
+                  ? "cursor-wait border-trust/40 bg-trust/[0.04]"
+                  : "cursor-pointer " +
+                    (dragging
+                      ? "border-trust bg-trust/[0.06]"
+                      : error
+                        ? "border-danger/50 bg-surface hover:border-danger"
+                        : file
+                          ? "border-trust/50 bg-surface hover:border-trust"
+                          : "border-border-strong bg-surface-alt/30 hover:border-ink-muted")
+              }`}
+            >
+              <input
+                ref={inputRef}
+                name="resume"
+                type="file"
+                accept=".pdf,application/pdf"
+                disabled={pending}
+                aria-describedby={error ? "resume-error" : undefined}
+                onChange={(e) => pick(e.target.files?.[0])}
+                className="sr-only"
+              />
+              <ScanCells active={pending} filled={!!file && !error} />
+              {file ? (
+                <span className="flex max-w-full flex-col gap-1" role={pending ? "status" : undefined}>
+                  <span className="truncate font-semibold">{pending ? `Uploading ${file.name}…` : file.name}</span>
+                  <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted">
+                    {formatSize(file.size)}
+                    {!pending && (
+                      <>
+                        {" "}
+                        · <span className="text-ink underline underline-offset-2">Choose a different file</span>
+                      </>
+                    )}
+                  </span>
                 </span>
-              </span>
-            ) : (
-              <span className="flex flex-col gap-1">
-                <span className="font-semibold">
-                  {dragging ? "Drop your PDF here" : (
-                    <>
-                      Drop your PDF here, or <span className="text-trust-strong underline underline-offset-2">browse</span>
-                    </>
-                  )}
+              ) : (
+                <span className="flex flex-col gap-1">
+                  <span className="font-semibold">
+                    {dragging ? (
+                      "Drop your PDF here"
+                    ) : (
+                      <>
+                        Drop your PDF here, or <span className="text-trust-strong underline underline-offset-2">browse</span>
+                      </>
+                    )}
+                  </span>
+                  <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted">PDF · max 5MB</span>
                 </span>
-                <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink-muted">PDF · max 5MB</span>
-              </span>
-            )}
-          </label>
-
-          {clientError && (
-            <p role="alert" className="rounded-theme-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
-              {clientError}
-            </p>
+              )}
+            </label>
+          ) : (
+            <div
+              role="status"
+              className="flex flex-col items-center gap-4 rounded-theme-md border border-border bg-surface-alt/30 px-5 py-8 text-center"
+            >
+              <ScanCells active={reading} filled={!reading} />
+              <div className="flex max-w-full flex-col gap-1">
+                <span className="truncate font-semibold">{resume.filename}</span>
+                <span className="text-sm text-ink-muted">
+                  {reading
+                    ? "Reading it and matching skills. You can continue; this finishes in the background."
+                    : resume.skills.length > 0
+                      ? `${resume.skills.length} ${resume.skills.length === 1 ? "skill" : "skills"} found.`
+                      : "We read it, but found no skills from the catalog. You can add them yourself next."}
+                </span>
+              </div>
+              {resume.skills.length > 0 && (
+                <div className="flex flex-wrap justify-center gap-1.5">
+                  {resume.skills.map((s) => (
+                    <Pill key={s.slug} tone="trust">
+                      {s.name}
+                    </Pill>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
-          {state.status === "error" && (
-            <div role="alert" className="flex flex-col gap-3 rounded-theme-md border border-danger/30 bg-danger/5 p-4">
-              <p className="text-sm text-danger">{state.reason}</p>
-              <button
-                type="button"
-                onClick={onSwitchToManual}
-                className="self-start rounded-theme-sm text-sm font-semibold text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink"
-              >
-                Continue manually instead
-              </button>
+          {error && (
+            <div id="resume-error" role="alert" className="flex flex-col gap-3 rounded-theme-md border border-danger/30 bg-danger/5 p-4">
+              <p className="text-sm text-danger">
+                {!problem && resume ? `${resume.filename}: ` : ""}
+                {error}
+              </p>
+              <div className="flex flex-wrap gap-4">
+                {!problem && resume && (
+                  <button
+                    type="button"
+                    onClick={() => void retryResumeAction(resume.id)}
+                    className="rounded-theme-sm text-sm font-semibold text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink"
+                  >
+                    Try reading it again
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onSwitchToManual}
+                  className="rounded-theme-sm text-sm font-semibold text-ink underline decoration-border-strong underline-offset-4 hover:decoration-ink"
+                >
+                  Continue manually instead
+                </button>
+              </div>
             </div>
           )}
         </div>
 
         <StepFooter
           actions={
-            <PrimaryButton type="submit" disabled={isPending || !!clientError}>
-              {isPending ? "Checking…" : "Continue"}
-              {!isPending && <ArrowRight />}
-            </PrimaryButton>
+            <>
+              {!showUpload && (
+                <SecondaryButton type="button" onClick={() => setReplacing(true)}>
+                  Upload a different file
+                </SecondaryButton>
+              )}
+              <PrimaryButton type="submit" disabled={pending || (showUpload && (!file || !!problem))}>
+                {pending ? "Uploading…" : showUpload ? "Upload" : "Continue"}
+                {!pending && !showUpload && <ArrowRight />}
+              </PrimaryButton>
+            </>
           }
         />
       </form>

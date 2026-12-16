@@ -11,7 +11,7 @@ export type ReportInput = { rawName: string; level: string; note?: string | null
 export type ParsedReport = { rawName: string; key: string; level: SkillRatingLevel; note: string | null };
 
 /** A report the user can still see: waiting for review, or rejected and not yet dismissed. */
-export type OpenReport = { id: string; rawName: string; status: "PENDING" | "REJECTED" };
+export type OpenReport = { id: string; rawName: string; status: "PENDING" | "REJECTED"; reason?: string | null };
 
 export type ReportResult =
   | { status: "reported"; report: OpenReport }

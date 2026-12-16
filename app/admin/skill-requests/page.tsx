@@ -8,7 +8,7 @@ import { listReviewQueue } from "@/lib/skill-review";
 import { ReviewGroupCard } from "./ReviewGroupCard";
 
 export const metadata: Metadata = {
-  title: "SkillGrid – Skill reports",
+  title: "Skill reports",
 };
 
 // Access is enforced by app/admin/layout.tsx (404 for non-admins), re-checked

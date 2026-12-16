@@ -25,6 +25,18 @@ export async function addUserSkill(userId: string, slug: string, level: SkillRat
   return { slug: skill.slug, name: skill.name, level: row.level };
 }
 
+/** Adds a catalog skill at this rating, or changes the rating when it's already there. Unknown slug -> null. */
+export async function putUserSkill(userId: string, slug: string, level: SkillRatingLevel): Promise<UserSkillEntry | null> {
+  const skill = await prisma.skill.findUnique({ where: { slug }, select: { id: true, slug: true, name: true } });
+  if (!skill) return null;
+  await prisma.userSkill.upsert({
+    where: { userId_skillId: { userId, skillId: skill.id } },
+    create: { userId, skillId: skill.id, level },
+    update: { level },
+  });
+  return { slug: skill.slug, name: skill.name, level };
+}
+
 /** Changes the rating of a skill the user already has. Not added -> null. */
 export async function setUserSkillLevel(userId: string, slug: string, level: SkillRatingLevel): Promise<UserSkillEntry | null> {
   const skill = await prisma.skill.findUnique({ where: { slug }, select: { id: true, slug: true, name: true } });

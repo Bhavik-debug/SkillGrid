@@ -9,7 +9,7 @@ import { getPreferences, listNotifications } from "@/lib/notifications";
 import { markReadAction } from "./actions";
 import { PreferencesForm } from "./PreferencesForm";
 
-export const metadata: Metadata = { title: "SkillGrid – Notifications" };
+export const metadata: Metadata = { title: "Notifications" };
 
 const timeFmt = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
 

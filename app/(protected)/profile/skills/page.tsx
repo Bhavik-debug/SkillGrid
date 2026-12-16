@@ -10,7 +10,7 @@ import { Eyebrow } from "@/app/ui/primitives";
 import { SkillPicker } from "@/app/ui/skill-picker/SkillPicker";
 
 export const metadata: Metadata = {
-  title: "SkillGrid – Your skills",
+  title: "Your skills",
 };
 
 // Post-onboarding skill editing (spec 5.3) -- the same picker onboarding
