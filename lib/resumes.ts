@@ -36,7 +36,7 @@ export type ResumeView = {
   status: "PENDING" | "PROCESSING" | "DONE" | "FAILED";
   error: string | null;
   /** Quote this when reporting a failure. */
-  reference: string | null;
+  reference: string;
   usedOcr: boolean;
   active: boolean;
   skills: { slug: string; name: string; impliedBy: string | null }[];
@@ -123,13 +123,12 @@ export async function extractResume(resumeId: string, run: JobRun): Promise<stri
   } catch (err) {
     const rejected = err instanceof RejectedResume;
     if (rejected || run.attempt >= run.maxAttempts) {
-      const ref = currentContext()?.requestId ?? resume.requestId;
       await prisma.resume.updateMany({
         where: { id: resumeId },
         data: {
           status: "FAILED",
           processedAt: new Date(),
-          error: rejected ? err.message : `We couldn't process this file. Try again, and quote reference ${shortRef(ref ?? resumeId)} if it keeps failing.`,
+          error: rejected ? err.message : "We couldn't process this file. Try again, and quote the reference if it keeps failing.",
         },
       });
       if (rejected) return `rejected: ${err.message}`;
@@ -239,7 +238,7 @@ export async function listResumes(userId: string): Promise<ResumeView[]> {
     uploadedAt: r.createdAt.toISOString(),
     status: r.status,
     error: r.error,
-    reference: r.requestId ? shortRef(r.requestId) : null,
+    reference: shortRef(r.requestId ?? r.id),
     usedOcr: r.usedOcr,
     active: r.evidenceId !== null && r.evidenceId === profile?.activeResumeId,
     skills: (evidence.get(r.evidenceId ?? "") ?? []).map((e) => ({

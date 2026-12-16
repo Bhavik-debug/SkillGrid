@@ -203,7 +203,10 @@ function ResumeRow({ resume }: { resume: ResumeView }) {
             Reading text and matching skills…
           </span>
         ) : resume.status === "FAILED" ? (
-          <span className="text-sm text-danger">{resume.error}</span>
+          <span className="text-sm text-danger">
+            {resume.error}
+            <span className="ml-2 font-mono text-xs text-ink-muted">Reference {resume.reference}</span>
+          </span>
         ) : resume.skills.length > 0 ? (
           resume.skills.map(({ slug, name, impliedBy }) => (
             <Pill key={slug} tone={impliedBy ? "neutral" : "trust"}>

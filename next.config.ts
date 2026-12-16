@@ -17,7 +17,8 @@ const nextConfig: NextConfig = {
   headers: async () => [{ source: "/:path*", headers: SECURITY_HEADERS }],
   experimental: {
     serverActions: {
-      bodySizeLimit: "5mb",
+      // Resumes may be 5 MB; the rest is room for the form around the file.
+      bodySizeLimit: "6mb",
     },
   },
   // pdf-parse (pdfjs-dist) resolves its worker script relative to its own

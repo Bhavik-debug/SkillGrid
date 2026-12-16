@@ -8,9 +8,10 @@
 
 import { spawnSync } from "node:child_process";
 
-import { assertLocalDatabase } from "../scripts/local-db";
+import { assertLocalDatabase, loadEnv } from "../scripts/local-db";
 
 async function main() {
+  loadEnv();
   const database = assertLocalDatabase();
   // The demo must not reach outside this machine, whatever .env has configured.
   for (const key of ["BLOB_READ_WRITE_TOKEN", "RESEND_API_KEY", "OPENROUTER_API_KEY", "OCR_SPACE_API_KEY", "REDIS_URL"]) process.env[key] = "";

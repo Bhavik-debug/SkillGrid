@@ -1,5 +1,12 @@
 // Guard for scripts that write synthetic data: local databases only, never production.
 
+import { existsSync } from "node:fs";
+
+/** Reads .env unless DATABASE_URL is already set. */
+export function loadEnv(): void {
+  if (!process.env.DATABASE_URL && existsSync(".env")) process.loadEnvFile(".env");
+}
+
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /** Throws unless DATABASE_URL points at this machine. Returns the database name. */

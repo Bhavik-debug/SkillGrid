@@ -145,6 +145,7 @@ export function ResumeStep({
               <p className="text-sm text-danger">
                 {!problem && resume ? `${resume.filename}: ` : ""}
                 {error}
+                {!problem && resume && <span className="ml-2 font-mono text-xs text-ink-muted">Reference {resume.reference}</span>}
               </p>
               <div className="flex flex-wrap gap-4">
                 {!problem && resume && (

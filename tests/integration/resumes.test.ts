@@ -95,7 +95,7 @@ describe("resume pipeline (real parser, real queue, local disk)", () => {
     await expect(extractResume(id, { attempt: 1, maxAttempts: 3 })).rejects.toThrow();
     expect((await listResumes(u.id))[0].status).toBe("PENDING");
     await expect(extractResume(id, { attempt: 3, maxAttempts: 3 })).rejects.toThrow();
-    expect((await listResumes(u.id))[0]).toMatchObject({ status: "FAILED", error: expect.stringMatching(/quote reference \S+/) });
+    expect((await listResumes(u.id))[0]).toMatchObject({ status: "FAILED", error: expect.stringContaining("quote the reference"), reference: expect.stringMatching(/^\w{8}$/) });
 
     await prisma.resume.update({ where: { id }, data: { storageKey: key } });
     await prisma.job.deleteMany();

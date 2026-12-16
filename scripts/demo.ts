@@ -7,11 +7,11 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 
 import { PrismaClient } from "@prisma/client";
 
-import { assertLocalDatabase } from "./local-db";
+import { assertLocalDatabase, loadEnv } from "./local-db";
 
 const DATABASE = "skillgrid_demo";
 const PORT = process.env.PORT || "3001";
@@ -35,7 +35,7 @@ const SWITCHED_OFF = [
 ];
 
 async function main() {
-  if (!process.env.DATABASE_URL && existsSync(".env")) process.loadEnvFile(".env");
+  loadEnv();
   assertLocalDatabase();
   const url = new URL(process.env.DATABASE_URL!);
 
