@@ -17,20 +17,20 @@ Nothing has been pushed, deployed or applied to the existing development databas
 
 ## Verification
 
-Run on Windows 11, Node 24.15 and PostgreSQL 16 in Docker, after the last code change.
+Run on Windows 11, Node 24.15 and PostgreSQL 16 in Docker, after the last change to application code.
 
 | Check | Result |
 |---|---|
 | `npm run typecheck`, `npm run lint` | Clean |
-| Unit tests | 370 of 370 passed, 36 files |
-| Integration tests, real PostgreSQL | 189 of 189 passed, 22 files |
-| Browser tests, Chromium on a production build | @@E2E@@ |
+| Unit tests | 372 of 372 passed, 37 files |
+| Integration tests, real PostgreSQL | 190 of 190 passed, 22 files |
+| Browser tests, Chromium on a production build | 17 of 17 passed |
 | `next build` | Passed (it is part of the browser run) |
 | Migrations on an empty database, then drift check | 11 applied, no difference |
 | Migration on a restored copy of the development database | Applied. Every existing row count unchanged, apart from one new audit entry and Prisma's own migration record |
 | Unsafe-link cleanup, on a database holding `javascript:` and `data:` links | Both removed and logged; the safe link kept |
 | `npm audit --omit=dev` | 0 vulnerabilities |
-| Fresh clone, following the README | @@CLONE@@ |
+| Fresh clone, following the README | Works: real `npm install`, own PostgreSQL, `npm run demo`, and dev server plus worker. Five demo accounts opened 60 pages with no errors, and the worker read an uploaded resume |
 
 Baseline before the work: 287 unit and 124 integration tests, all passing, and no browser tests.
 Unit and integration tests together cover 88.6% of the lines in `lib/`, measured shortly before the final
@@ -96,6 +96,9 @@ All fourteen are implemented. These parts differ from the specification:
   and `tests/page-guards.test.ts` fails if a new one doesn't.
 - **Next.js 16.3.3 had published critical advisories**, including remote code execution. The app
   is now on 16.5.2, with zod 4.
+- **`npm run worker` ignored `.env`**, so following the README gave a worker that only logged errors. It now
+  loads the file, and stops with a reason when the database URL is missing.
+- `.env.example` pointed at port 6379, so SkillGrid could share another project's Redis. Redis is now opt-in.
 - A suspended member with a live session was redirected in a loop; signed-out visits to
   member pages logged server crashes. Both fixed.
 

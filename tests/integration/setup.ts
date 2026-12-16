@@ -19,6 +19,8 @@ if (!dbName.toLowerCase().includes("test")) {
   );
 }
 
+// Required configuration, so the suite needs nothing but a database.
+process.env.AUTH_SECRET ||= "integration-tests-only";
 process.env.ADMIN_EMAILS = "admin@thapar.edu";
 process.env.RESUME_STORAGE_DIR = mkdtempSync(join(tmpdir(), "skillgrid-test-resumes-"));
 

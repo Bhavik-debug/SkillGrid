@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as adminHackathon from "@/app/api/v1/admin/hackathons/[id]/route";
 import * as adminHackathons from "@/app/api/v1/admin/hackathons/route";
@@ -335,5 +335,18 @@ describe("health", () => {
     const r = await ready.GET();
     expect(r.status).toBe(200);
     expect(JSON.stringify(await r.json())).not.toMatch(/postgres(ql)?:\/\//);
+  });
+
+  it("isn't ready while required configuration is missing", async () => {
+    vi.stubEnv("AUTH_SECRET", "");
+    vi.stubEnv("NEXTAUTH_SECRET", "");
+    try {
+      const r = await ready.GET();
+      expect(r.status).toBe(503);
+      expect(await r.json()).toMatchObject({ status: "unavailable", configErrors: 1 });
+      expect((await health.GET()).status).toBe(200);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

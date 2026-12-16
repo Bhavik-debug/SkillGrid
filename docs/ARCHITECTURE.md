@@ -45,7 +45,7 @@ if one ever needs to scale independently.
 
 The `*-core.ts` split is the main testability lever: the scoring formula, team
 rules, the formation algorithm, feed parsing, and LLM reply validation are pure
-functions, so 370 unit tests run in ~3 seconds without a database.
+functions, so the unit tests run in ~3 seconds without a database.
 
 ## Data model (key tables)
 
