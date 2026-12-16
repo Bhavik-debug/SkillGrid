@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 
-import { auth } from "@/auth";
 import { Empty, Eyebrow, SectionCard } from "@/app/ui/primitives";
 import { listInvitesForUser, type InviteListRow } from "@/lib/teams";
+import { pageUser } from "@/lib/server/page";
 
 import { InviteRow } from "./InviteRow";
 
@@ -49,7 +49,7 @@ function Section({
 
 export default async function InvitesPage() {
   // The (protected) layout guarantees a signed-in, onboarded user.
-  const userId = (await auth())!.user!.id!;
+  const { id: userId } = await pageUser();
   const { toMe, toMyTeams, sent } = await listInvitesForUser(userId);
 
   return (

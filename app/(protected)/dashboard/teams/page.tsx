@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { auth } from "@/auth";
 import { Reveal } from "@/app/ui/motion";
 import { Empty } from "@/app/ui/primitives";
 import { findOpenTeams } from "@/lib/discovery";
@@ -9,6 +8,7 @@ import { joinState, parseTeamFilters } from "@/lib/discovery-core";
 import { prisma } from "@/lib/prisma";
 import { findSkillNames } from "@/lib/skill-catalog";
 import { joinStateForUser } from "@/lib/teams";
+import { pageUser } from "@/lib/server/page";
 import { TeamCard } from "../MatchCards";
 import { PageHeader } from "../PageHeader";
 import { RequestJoinButton } from "../RequestJoinButton";
@@ -24,8 +24,7 @@ export default async function TeamsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   // The (protected) layout already guarantees a signed-in, onboarded user.
-  const session = (await auth())!;
-  const viewerId = session.user!.id!;
+  const { id: viewerId } = await pageUser();
   const filters = parseTeamFilters(await searchParams);
 
   const [{ items, hasMore }, hackathons, viewerState, skillNames] = await Promise.all([

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 
 import { auth } from "@/auth";
 import { GithubConnectionBanner } from "@/app/ui/ConnectGithubButton";
@@ -8,6 +7,7 @@ import { endGuide, getGuideFacts } from "@/lib/guide";
 import { guideState, guideVisible, type GuideFacts, type GuideStepId } from "@/lib/guide-core";
 import { getMyHackathons, getNeedsYou } from "@/lib/home-base";
 import { prisma } from "@/lib/prisma";
+import { pageUser } from "@/lib/server/page";
 import { listHackathons } from "@/lib/teams";
 
 import { GuideView } from "./GuideView";
@@ -42,15 +42,10 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<{ github?: string; reason?: string; guide?: string }>;
 }) {
-  // The (protected) layout redirects signed-out and un-onboarded users,
-  // but pages render alongside layouts, so don't assume it ran first.
-  const session = await auth();
-  const userId = session?.user?.id;
-  if (!userId) redirect("/");
+  const { id: userId } = await pageUser();
   const { github: githubStatus, reason: githubReason, guide: guideParam } = await searchParams;
 
-  const profile = await prisma.profile.findUnique({ where: { userId } });
-  if (!profile) redirect("/onboarding");
+  const [session, profile] = await Promise.all([auth(), prisma.profile.findUniqueOrThrow({ where: { userId } })]);
 
   const [grid, facts] = await Promise.all([
     getSkillGrid(userId, profile.activeResumeId),
@@ -63,7 +58,7 @@ export default async function DashboardPage({
   const guideLive = guideVisible(profile.guideEndedAt, state);
   const showGuide = guideLive || guideParam === "1";
 
-  const name = session.user?.name ?? session.user?.email ?? "there";
+  const name = session?.user?.name ?? session?.user?.email ?? "there";
   const firstName = name.split(" ")[0];
 
   let body: React.ReactNode;

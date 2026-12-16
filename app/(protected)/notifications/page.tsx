@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { auth } from "@/auth";
 import { Empty, Eyebrow, SecondaryButton, SectionCard } from "@/app/ui/primitives";
 import { emailConfigured } from "@/lib/email";
 import { getPreferences, listNotifications } from "@/lib/notifications";
+import { pageUser } from "@/lib/server/page";
 
 import { markReadAction } from "./actions";
 import { PreferencesForm } from "./PreferencesForm";
@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Notifications" };
 const timeFmt = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
 
 export default async function NotificationsPage({ searchParams }: PageProps<"/notifications">) {
-  const userId = (await auth())!.user!.id!;
+  const { id: userId } = await pageUser();
   const params = await searchParams;
   const cursor = typeof params.cursor === "string" ? params.cursor : null;
   const unreadOnly = params.unread === "1";

@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 
-import { getAdminUser } from "@/lib/admin";
+import { pageAdmin } from "@/lib/server/page";
 
 const LINKS = [
   { href: "/admin/skill-requests", label: "Skill requests" },
@@ -13,8 +12,9 @@ const LINKS = [
 
 // Admin pages 404 for everyone without the ADMIN role -- not a redirect, so
 // the route's existence isn't advertised. The role is read from the database.
+// Each page calls pageAdmin() as well (lib/server/page.ts says why).
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  if (!(await getAdminUser())) notFound();
+  await pageAdmin();
   return (
     <div className="bg-graph flex min-h-full flex-1 flex-col">
       <nav aria-label="Admin" className="border-b border-border bg-nav/95">

@@ -62,7 +62,7 @@ export async function ScoreBreakdown({ userId }: { userId: string }) {
         {skills.length === 0 ? (
           <Empty message="No scored skills yet." />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" role="region" aria-label="Score table" tabIndex={0}>
             <table className="w-full min-w-[520px] text-sm">
               <caption className="sr-only">Points each evidence source contributes per skill</caption>
               <thead>

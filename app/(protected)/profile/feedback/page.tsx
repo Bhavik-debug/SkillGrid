@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { auth } from "@/auth";
 import { Empty, Pill, SectionCard, buttonBase, primaryButtonClass } from "@/app/ui/primitives";
 import { getReceivedFeedback, listPendingFeedback } from "@/lib/peer-feedback";
+import { pageUser } from "@/lib/server/page";
 
 import { PageHeader } from "../../dashboard/PageHeader";
 
@@ -14,7 +14,7 @@ const monthFormat = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", month: "
 
 export default async function ReceivedFeedbackPage() {
   // The (protected) layout already guarantees a signed-in, onboarded user.
-  const userId = (await auth())!.user!.id!;
+  const { id: userId } = await pageUser();
   const [{ skills, comments }, pendingAll] = await Promise.all([getReceivedFeedback(userId), listPendingFeedback(userId)]);
   const pending = pendingAll.filter((p) => p.teammates.some((t) => !t.given));
 

@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 
 import { Empty, Eyebrow, Pill, PrimaryButton } from "@/app/ui/primitives";
-import { getAdminUser } from "@/lib/admin";
 import { listUsers, type AdminUserRow } from "@/lib/admin-users";
 import { requireAdmin } from "@/lib/server/authz";
+import { pageAdmin } from "@/lib/server/page";
 
 import { AdminForm } from "../AdminForm";
 import { updateUserAction } from "./actions";
@@ -79,7 +78,7 @@ function UserItem({ u, isMe }: { u: AdminUserRow; isMe: boolean }) {
 
 // Access is enforced by app/admin/layout.tsx, re-checked here and in the service.
 export default async function AdminUsersPage({ searchParams }: PageProps<"/admin/users">) {
-  if (!(await getAdminUser())) notFound();
+  await pageAdmin();
   const admin = await requireAdmin();
   const sp = await searchParams;
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";

@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { auth, signIn } from "@/auth";
+import { signIn } from "@/auth";
 import { allowedEmailDomains, demoLoginEnabled, orgName, orgShortName } from "@/lib/config";
-import { prisma } from "@/lib/prisma";
+import { getSessionUser } from "@/lib/server/authz";
 import { Eyebrow, GoogleIcon, PrimaryButton, SecondaryButton } from "@/app/ui/primitives";
 import { EvidenceGrid, GridLegend, type GridRow } from "@/app/ui/EvidenceGrid";
 import { cellStyle, type CellLevel } from "@/app/ui/cell-color";
@@ -122,15 +122,10 @@ function SourceCell({ level, tone }: { level: CellLevel; tone: "warm" | "trust" 
 export default async function LandingPage({
   searchParams,
 }: PageProps<"/">) {
-  const session = await auth();
+  // The same check the pages behind it make, or a suspended account would bounce between the two.
+  const user = await getSessionUser();
+  if (user) redirect(user.onboarded ? "/dashboard" : "/onboarding");
   const { error, deleted } = await searchParams;
-
-  if (session?.user?.id) {
-    const profile = await prisma.profile.findUnique({
-      where: { userId: session.user.id },
-    });
-    redirect(profile?.onboardingCompletedAt ? "/dashboard" : "/onboarding");
-  }
 
   const domains = allowedEmailDomains();
   const org = orgName();

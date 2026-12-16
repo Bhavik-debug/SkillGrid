@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { auth } from "@/auth";
 import { SectionCard } from "@/app/ui/primitives";
 import { getOwnProfile } from "@/lib/profiles";
+import { pageUser } from "@/lib/server/page";
 
 import { PageHeader } from "../../dashboard/PageHeader";
 import { DeleteAccount } from "./DeleteAccount";
@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "Edit profile" };
 
 export default async function EditProfilePage() {
   // The (protected) layout already guarantees a signed-in, onboarded user.
-  const userId = (await auth())!.user!.id!;
+  const { id: userId } = await pageUser();
   const profile = await getOwnProfile(userId);
 
   return (

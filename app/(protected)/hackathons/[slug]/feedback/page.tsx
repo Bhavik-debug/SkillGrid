@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { auth } from "@/auth";
 import { Eyebrow, Pill, buttonBase, secondaryButtonClass } from "@/app/ui/primitives";
 import { feedbackClosesAt, feedbackWindow, feedbackWindowDays } from "@/lib/peer-feedback-core";
 import { loadFeedbackForm } from "@/lib/peer-feedback";
 import { prisma } from "@/lib/prisma";
+import { pageUser } from "@/lib/server/page";
 
 import { formatIst } from "../../format";
 import { FeedbackFlow } from "./FeedbackForm";
@@ -22,9 +22,9 @@ export default async function FeedbackPage({
   params: Promise<{ slug: string }>;
   searchParams: Promise<{ to?: string | string[] }>;
 }) {
+  const { id: userId } = await pageUser();
   const { slug } = await params;
   const { to } = await searchParams;
-  const userId = (await auth())!.user!.id!;
 
   const hackathon = await prisma.hackathon.findUnique({
     where: { slug },

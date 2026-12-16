@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { auth } from "@/auth";
 import { Reveal } from "@/app/ui/motion";
 import { Empty } from "@/app/ui/primitives";
 import { findTeammates } from "@/lib/discovery";
@@ -10,6 +9,7 @@ import { orgShortName } from "@/lib/config";
 import { prisma } from "@/lib/prisma";
 import { findSkillNames } from "@/lib/skill-catalog";
 import { myLeadTeams, pendingWithLeadTeams } from "@/lib/teams";
+import { pageUser } from "@/lib/server/page";
 import { InviteButton } from "../InviteButton";
 import { TeammateCard } from "../MatchCards";
 import { PageHeader } from "../PageHeader";
@@ -26,8 +26,7 @@ export default async function TeammatesPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   // The (protected) layout already guarantees a signed-in, onboarded user.
-  const session = (await auth())!;
-  const viewerId = session.user!.id!;
+  const { id: viewerId } = await pageUser();
   const filters = parseTeammateFilters(await searchParams);
 
   const [{ items, nextCursor }, hackathons, leadTeams, pendingRows, skillNames] = await Promise.all([

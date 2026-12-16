@@ -16,6 +16,7 @@ import { SafeExternalLink } from "@/app/ui/SafeExternalLink";
 import { ExpandableEvidenceGrid } from "@/app/ui/ExpandableEvidenceGrid";
 import { Reveal } from "@/app/ui/motion";
 import { Empty, Eyebrow, Pill, SectionCard, TrustBadge, buttonBase, secondaryButtonClass } from "@/app/ui/primitives";
+import { pageUser } from "@/lib/server/page";
 
 import { GithubControls } from "./GithubControls";
 
@@ -32,8 +33,8 @@ export default async function ProfilePage({
 }) {
   // The (protected) layout already guarantees a signed-in, onboarded user
   // (i.e. a Profile row with onboardingCompletedAt set exists).
+  const { id: userId } = await pageUser();
   const session = (await auth())!;
-  const userId = session.user!.id!;
   const { github: githubStatus, reason } = await searchParams;
 
   const [profileOrNull, resumes, github, received] = await Promise.all([

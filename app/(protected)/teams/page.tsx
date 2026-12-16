@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { auth } from "@/auth";
 import { Reveal } from "@/app/ui/motion";
 import { Empty, Eyebrow } from "@/app/ui/primitives";
 import { findSkillNames } from "@/lib/skill-catalog";
 import { hackathonsWithoutTeam, listMyTeams } from "@/lib/teams";
+import { pageUser } from "@/lib/server/page";
 
 import { CreateTeamForm, MyTeamCard } from "./TeamForms";
 import { needsForView } from "./needs";
@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 // Leads list a team here (even a team of one) so others can ask to join it.
 export default async function MyTeamsPage() {
   // The (protected) layout guarantees a signed-in, onboarded user.
-  const userId = (await auth())!.user!.id!;
+  const { id: userId } = await pageUser();
   const [teams, startable] = await Promise.all([listMyTeams(userId), hackathonsWithoutTeam(userId)]);
   const skillNames = await findSkillNames([...new Set(teams.flatMap((t) => t.lookingFor))]);
 

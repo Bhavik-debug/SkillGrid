@@ -2,10 +2,9 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { githubErrorText } from "@/app/ui/ConnectGithubButton";
-import { auth } from "@/auth";
 import { getGithubStatus } from "@/lib/github";
-import { prisma } from "@/lib/prisma";
 import { listResumes } from "@/lib/resumes";
+import { getSessionUser } from "@/lib/server/authz";
 import { listOpenReports } from "@/lib/skill-requests";
 import { getUserSkills } from "@/lib/user-skills";
 
@@ -14,22 +13,13 @@ import { OnboardingWizard } from "./OnboardingWizard";
 export const metadata: Metadata = { title: "Set up your profile" };
 
 export default async function OnboardingPage({ searchParams }: PageProps<"/onboarding">) {
-  const session = await auth();
-  if (!session?.user?.id) {
-    redirect("/");
-  }
-
-  const profile = await prisma.profile.findUnique({
-    where: { userId: session.user.id },
-  });
-
-  if (profile?.onboardingCompletedAt) {
-    redirect("/dashboard");
-  }
+  const user = await getSessionUser();
+  if (!user) redirect("/");
+  if (user.onboarded) redirect("/dashboard");
 
   // Skills save as they're picked (spec 5.2), so a returning user who
   // abandoned onboarding gets their earlier picks back.
-  const userId = session.user.id;
+  const userId = user.id;
   const [skills, reports, resumes, github, query] = await Promise.all([
     getUserSkills(userId),
     listOpenReports(userId),

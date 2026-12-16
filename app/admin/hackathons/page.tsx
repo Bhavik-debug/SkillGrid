@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 
 import { SafeExternalLink } from "@/app/ui/SafeExternalLink";
 import { Empty, Eyebrow, Pill } from "@/app/ui/primitives";
-import { getAdminUser } from "@/lib/admin";
 import { SOURCE_LABEL, isFeedSource } from "@/lib/hackathon-feeds-core";
 import { listHackathonsForAdmin, type AdminHackathon } from "@/lib/hackathon-admin";
 import { requireAdmin } from "@/lib/server/authz";
+import { pageAdmin } from "@/lib/server/page";
 
 import { AdminForm } from "../AdminForm";
 import { publishAllPendingAction, setVisibilityAction } from "./actions";
@@ -131,7 +130,7 @@ function Group({
 
 // Access is enforced by app/admin/layout.tsx, re-checked here and in the actions.
 export default async function AdminHackathonsPage() {
-  if (!(await getAdminUser())) notFound();
+  await pageAdmin();
   const hackathons = await listHackathonsForAdmin(await requireAdmin());
   const pending = hackathons.filter((h) => h.visibility === "PENDING");
   const published = hackathons.filter((h) => h.visibility === "PUBLISHED");

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { Eyebrow } from "@/app/ui/primitives";
+import { pageUser } from "@/lib/server/page";
 import { listHackathons } from "@/lib/teams";
 
 import { HackathonBrowser, type HackathonCard } from "./HackathonBrowser";
@@ -11,6 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default async function HackathonsPage({ searchParams }: PageProps<"/hackathons">) {
+  await pageUser();
   const [hackathons, { q }] = await Promise.all([listHackathons(), searchParams]);
   // Format on the server (IST dates, feed labels) and hand the client plain strings.
   const cards: HackathonCard[] = hackathons.map((h) => ({

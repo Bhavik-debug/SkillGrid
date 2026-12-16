@@ -1,15 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { auth } from "@/auth";
 import { listResumes } from "@/lib/resumes";
+import { pageUser } from "@/lib/server/page";
 
 import { ResumeManager } from "./ResumeManager";
 
 export const metadata: Metadata = { title: "Resumes" };
 
 export default async function ResumePage() {
-  const userId = (await auth())!.user!.id!;
+  const { id: userId } = await pageUser();
 
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-10 sm:px-6 sm:py-12">

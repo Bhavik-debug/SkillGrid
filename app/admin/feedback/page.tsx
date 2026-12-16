@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 
 import { Empty, Eyebrow, Pill } from "@/app/ui/primitives";
-import { getAdminUser } from "@/lib/admin";
 import { listFeedbackComments } from "@/lib/peer-feedback";
 import { requireAdmin } from "@/lib/server/authz";
+import { pageAdmin } from "@/lib/server/page";
 
 import { AdminForm } from "../AdminForm";
 import { moderateCommentAction } from "./actions";
@@ -15,7 +14,7 @@ const dateFormat = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", 
 
 // Access is enforced by app/admin/layout.tsx, re-checked here and in the service.
 export default async function FeedbackCommentsPage() {
-  if (!(await getAdminUser())) notFound();
+  await pageAdmin();
   const comments = await listFeedbackComments(await requireAdmin());
 
   return (

@@ -10,6 +10,7 @@ import { AVAILABILITY_LABELS, DAY_PART_LABELS, type AvailabilityOption, type Day
 import { getPublicProfile, type PublicProfile } from "@/lib/profiles";
 import { id as idSchema } from "@/lib/server/schemas";
 import { myLeadTeams, pendingWithLeadTeams } from "@/lib/teams";
+import { pageUser } from "@/lib/server/page";
 
 import { InviteButton } from "../../dashboard/InviteButton";
 
@@ -56,7 +57,7 @@ function SkillList({ skills }: { skills: PublicProfile["skills"] }) {
 
 export default async function DeveloperPage({ params }: Props) {
   // The (protected) layout guarantees a signed-in, onboarded user.
-  const viewerId = (await auth())!.user!.id!;
+  const { id: viewerId } = await pageUser();
   const profile = await load(params);
   if (!profile) notFound();
 

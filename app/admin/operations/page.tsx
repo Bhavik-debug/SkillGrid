@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Empty, Eyebrow, SectionCard, StatCard } from "@/app/ui/primitives";
 import { queueStats } from "@/lib/jobs/queue";
 import { prisma } from "@/lib/prisma";
+import { pageAdmin } from "@/lib/server/page";
 
 import { AdminForm } from "../AdminForm";
 import { retryJobAction } from "./actions";
@@ -18,8 +19,8 @@ function age(ms: number | null): string {
   return `${Math.round(ms / 3_600_000)}h`;
 }
 
-// Access is enforced by app/admin/layout.tsx (404 for non-admins).
 export default async function OperationsPage() {
+  await pageAdmin();
   const [stats, dead, logs, byType] = await Promise.all([
     queueStats(),
     prisma.job.findMany({
@@ -81,7 +82,7 @@ export default async function OperationsPage() {
         {logs.length === 0 ? (
           <Empty message="Nothing recorded yet." />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" role="region" aria-label="Audit log table" tabIndex={0}>
             <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="text-left text-xs text-ink-muted">

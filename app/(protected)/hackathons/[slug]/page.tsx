@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { auth } from "@/auth";
 import { SafeExternalLink } from "@/app/ui/SafeExternalLink";
 import { Eyebrow, Pill, buttonBase, primaryButtonClass, secondaryButtonClass } from "@/app/ui/primitives";
 import { feedbackWindow } from "@/lib/peer-feedback-core";
 import { findSkillNames } from "@/lib/skill-catalog";
 import { prisma } from "@/lib/prisma";
 import { getHackathonView } from "@/lib/teams";
+import { pageUser } from "@/lib/server/page";
 
 import { needsForView } from "../../teams/needs";
 import { PHASE_LABEL, formatIst, originLine } from "../format";
@@ -23,9 +23,9 @@ export async function generateMetadata({ params }: PageProps<"/hackathons/[slug]
 }
 
 export default async function HackathonPage({ params, searchParams }: PageProps<"/hackathons/[slug]">) {
+  const { id: userId } = await pageUser();
   const [{ slug }, { self }] = await Promise.all([params, searchParams]);
   // The (protected) layout guarantees a signed-in, onboarded user.
-  const userId = (await auth())!.user!.id!;
   const view = await getHackathonView(userId, slug);
   if (!view) notFound();
 
