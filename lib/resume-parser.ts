@@ -1,7 +1,7 @@
 import type { PDFParse as PDFParseType } from "pdf-parse";
 
 import { extractTextViaOcr, OcrError } from "@/lib/ocr";
-import { matchSkillsInText, matchSkillsWithEvidence, type SkillMatchEvidence } from "@/lib/resume-matcher";
+import { extractResumeEvidence, type SkillMatchEvidence } from "@/lib/resume-matcher";
 import { getCatalog } from "@/lib/skill-catalog";
 
 // pdfjs-dist (under pdf-parse) touches browser globals like DOMMatrix at
@@ -25,12 +25,35 @@ function loadPdfParse(): Promise<typeof PDFParseType> {
   return pdfParsePromise;
 }
 
-export async function extractPdfText(buffer: Buffer): Promise<string> {
+/** The PDF needs a password to open. */
+export class EncryptedPdfError extends Error {
+  constructor() {
+    super("PDF is password-protected.");
+    this.name = "EncryptedPdfError";
+  }
+}
+
+/** The bytes start like a PDF but can't be parsed as one. */
+export class UnreadablePdfError extends Error {
+  constructor(cause: unknown) {
+    super("PDF could not be parsed.", { cause });
+    this.name = "UnreadablePdfError";
+  }
+}
+
+/** Text of each page, in order. */
+export async function extractPdfPages(buffer: Buffer): Promise<string[]> {
   const PDFParse = await loadPdfParse();
-  const parser = new PDFParse({ data: buffer });
+  // pdfjs takes ownership of the array it is given, so hand it a copy.
+  const parser = new PDFParse({ data: new Uint8Array(buffer) });
   try {
     const result = await parser.getText();
-    return result.text;
+    return result.pages.map((p) => p.text);
+  } catch (err) {
+    const name = (err as Error)?.name ?? "";
+    if (name === "PasswordException") throw new EncryptedPdfError();
+    if (name === "InvalidPDFException" || name === "FormatError") throw new UnreadablePdfError(err);
+    throw err;
   } finally {
     await parser.destroy();
   }
@@ -43,23 +66,22 @@ export async function extractPdfText(buffer: Buffer): Promise<string> {
 // to let OCR have a look before giving up.
 const OCR_FALLBACK_THRESHOLD = 40;
 
-export type ResumeTextResult = { text: string; usedOcr: boolean; ocrError?: string };
+export type ResumeTextResult = { pages: string[]; usedOcr: boolean; ocrError?: string };
 
 export async function extractResumeText(buffer: Buffer, filename: string): Promise<ResumeTextResult> {
-  const pdfText = await extractPdfText(buffer);
-  if (pdfText.trim().length >= OCR_FALLBACK_THRESHOLD) {
-    return { text: pdfText, usedOcr: false };
+  const pages = await extractPdfPages(buffer);
+  if (pages.join("\n").trim().length >= OCR_FALLBACK_THRESHOLD) {
+    return { pages, usedOcr: false };
   }
 
   try {
-    const ocrText = await extractTextViaOcr(buffer, filename);
-    return { text: ocrText, usedOcr: true };
+    return { pages: [await extractTextViaOcr(buffer, filename)], usedOcr: true };
   } catch (err) {
     // Fall back to whatever pdf-parse found (likely nothing) so the
     // integrity check still runs and produces a normal rejection message,
     // rather than the OCR failure masking as an unrelated error.
     const message = err instanceof OcrError ? err.message : "OCR failed unexpectedly.";
-    return { text: pdfText, usedOcr: false, ocrError: message };
+    return { pages, usedOcr: false, ocrError: message };
   }
 }
 
@@ -86,7 +108,7 @@ export function checkResumeIntegrity(text: string): IntegrityCheckResult {
   const normalized = text.trim();
 
   if (normalized.length < MIN_TEXT_LENGTH) {
-    return { passed: false, reason: "The file has too little extractable text to be a resume." };
+    return { passed: false, reason: "The file has too little readable text to be a resume. Scanned or image-only PDFs need to be exported as text." };
   }
   if (normalized.length > MAX_TEXT_LENGTH) {
     return { passed: false, reason: "The file is too long to be a resume." };
@@ -107,15 +129,11 @@ export function checkResumeIntegrity(text: string): IntegrityCheckResult {
   return { passed: true };
 }
 
-// The "slow full parse" from section 4.1: match the extracted text
-// (pdf-parse's text layer, or OCR for scanned resumes -- see
-// extractResumeText above) against the whole skill catalog. Kept as a
-// separate step from the integrity check to preserve the
-// fast-check/full-parse split. Matching rules live in lib/resume-matcher.ts.
-export async function extractSkillsFromResumeText(text: string): Promise<string[]> {
-  return matchSkillsInText(text, await getCatalog());
-}
-
-export async function extractSkillEvidenceFromResumeText(text: string): Promise<SkillMatchEvidence[]> {
-  return matchSkillsWithEvidence(text, await getCatalog());
+/**
+ * The full parse: match the text against the whole skill catalog. Separate
+ * from the integrity check, which only decides whether this is a resume.
+ * Deterministic; matching rules live in lib/resume-matcher.ts.
+ */
+export async function extractSkillEvidence(pages: readonly string[]): Promise<SkillMatchEvidence[]> {
+  return extractResumeEvidence(pages, await getCatalog());
 }

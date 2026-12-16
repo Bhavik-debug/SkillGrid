@@ -2,6 +2,10 @@
 // lib/resume-parser.ts passes in the cached catalog.
 
 import type { CatalogSkill } from "@/lib/skill-catalog-core";
+import { impliedSkills } from "@/lib/skill-implications";
+
+/** Recorded with every extracted skill. Bump when matching rules change. */
+export const RESUME_EXTRACTOR_VERSION = "resume/2";
 
 export type MatchableSkill = Pick<CatalogSkill, "slug" | "name" | "aliases" | "strictMatch">;
 
@@ -97,16 +101,27 @@ export type SkillMatchEvidence = {
   inSkillsSection: boolean;
   /** 0..1. A mention inside a project/experience line is treated as stronger than a bare list entry. */
   confidence: number;
+  /** 1-based page of the snippet, when the text came page by page. */
+  page?: number;
+  /** Set when the resume doesn't name this skill but names one that requires it. */
+  impliedBy?: string;
 };
 
 /**
  * Same matches as matchSkillsInText, with provenance: where each skill was
  * found. Lets the UI show *why* a skill was extracted, and keeps the
  * extraction auditable instead of an opaque list of slugs.
+ * `pageOf` maps a line index of `text` to its page.
  */
-export function matchSkillsWithEvidence(text: string, catalog: readonly MatchableSkill[]): SkillMatchEvidence[] {
+export function matchSkillsWithEvidence(
+  text: string,
+  catalog: readonly MatchableSkill[],
+  pageOf?: (line: number) => number,
+): SkillMatchEvidence[] {
   const slugs = new Set(matchSkillsInText(text, catalog));
-  const lines = linesWithSection(text).filter((l) => l.line.trim());
+  const lines = linesWithSection(text)
+    .map((l, i) => ({ ...l, i }))
+    .filter((l) => l.line.trim());
   const out: SkillMatchEvidence[] = [];
   for (const skill of catalog) {
     if (!slugs.has(skill.slug)) continue;
@@ -118,15 +133,36 @@ export function matchSkillsWithEvidence(text: string, catalog: readonly Matchabl
           : termPattern(t, false).test(line),
       );
     // Prefer a line outside the skills list: usage in a project is better evidence than a claim.
-    const prose = lines.find((l) => !l.inSection && hit(l.line))?.line.trim();
-    const listed = lines.find((l) => l.inSection && hit(l.line))?.line.trim();
-    const line = prose ?? listed ?? "";
+    const prose = lines.find((l) => !l.inSection && hit(l.line));
+    const listed = lines.find((l) => l.inSection && hit(l.line));
+    const line = prose ?? listed;
     out.push({
       slug: skill.slug,
-      snippet: line.slice(0, 160),
+      snippet: (line?.line.trim() ?? "").slice(0, 160),
       inSkillsSection: !prose && Boolean(listed),
       confidence: prose && listed ? 0.9 : prose ? 0.8 : 0.6,
+      ...(pageOf && line ? { page: pageOf(line.i) } : {}),
     });
   }
   return out;
+}
+
+/**
+ * Everything a resume is evidence for: the skills it names, with page and
+ * snippet, then the skills those necessarily involve, at lower confidence.
+ */
+export function extractResumeEvidence(pages: readonly string[], catalog: readonly MatchableSkill[]): SkillMatchEvidence[] {
+  const pageByLine: number[] = [];
+  pages.forEach((p, i) => p.split(/\r?\n/).forEach(() => pageByLine.push(i + 1)));
+  const named = matchSkillsWithEvidence(pages.join("\n"), catalog, (line) => pageByLine[line] ?? 1);
+
+  const known = new Set(catalog.map((s) => s.slug));
+  const bySlug = new Map(named.map((e) => [e.slug, e]));
+  const implied = impliedSkills(named.map((e) => e.slug))
+    .filter((i) => known.has(i.slug))
+    .map(({ slug, impliedBy }) => {
+      const from = bySlug.get(impliedBy)!;
+      return { ...from, slug, impliedBy, confidence: Math.round(from.confidence * 50) / 100 };
+    });
+  return [...named, ...implied];
 }
