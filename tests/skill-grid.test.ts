@@ -21,7 +21,7 @@ describe("buildSkillGrid", () => {
   it("unions self-rated and evidence-only skills, strongest evidence first", () => {
     const grid = buildSkillGrid({
       userSkills: USER_SKILLS,
-      resumeSkills: ["python", "react"],
+      resumeSkills: [{ slug: "python" }, { slug: "react" }],
       githubSkills: [
         { slug: "react", level: 4 },
         { slug: "rust", level: 3 },
@@ -39,8 +39,23 @@ describe("buildSkillGrid", () => {
   });
 
   it("drops evidence slugs the catalog doesn't know", () => {
-    const grid = buildSkillGrid({ userSkills: [], resumeSkills: ["no-such-skill"], githubSkills: [], skillNames: NAMES });
+    const grid = buildSkillGrid({ userSkills: [], resumeSkills: [{ slug: "no-such-skill" }], githubSkills: [], skillNames: NAMES });
     expect(grid.rows).toEqual([]);
+  });
+});
+
+describe("implied skills on the grid", () => {
+  it("are weaker than named ones and say what implies them", () => {
+    const grid = buildSkillGrid({
+      userSkills: [],
+      resumeSkills: [{ slug: "react" }, { slug: "python", impliedBy: "react" }],
+      githubSkills: [],
+      skillNames: NAMES,
+    });
+    expect(grid.rows).toEqual([
+      { label: "React", cells: [0, 3, 0, 0] },
+      { label: "Python", cells: [0, 2, 0, 0], notes: { 1: "implied by React" } },
+    ]);
   });
 });
 

@@ -227,6 +227,8 @@ export type EvidenceItem = {
   source: "self" | "resume" | "github";
   ref: string;
   summary: string;
+  /** Resume evidence for a skill it doesn't name: the skill it names that requires this one. */
+  impliedBy: string | null;
   confidence: number;
   since: Date;
   demo: boolean;
@@ -236,12 +238,12 @@ export type SkillExplanation = SkillScoreExplanation & { name: string; evidence:
 
 const SOURCE_KEY = { SELF: "self", RESUME: "resume", GITHUB: "github" } as const;
 
-function describe(source: keyof typeof SOURCE_KEY, ref: string, raw: unknown): string {
+function describe(source: keyof typeof SOURCE_KEY, ref: string, raw: unknown, impliedBy: string | null): string {
   const d = (raw ?? {}) as Record<string, string | number | null | undefined>;
   if (source === "SELF") return `Your own rating: ${d.label}`;
   if (source === "RESUME") {
     const where = `${d.filename ?? "Resume"}${d.page ? `, page ${d.page}` : ""}`;
-    if (d.impliedBy) return `${where}: implied by ${d.impliedBy}`;
+    if (impliedBy) return `${where}: implied by ${impliedBy}`;
     return d.snippet ? `${where}: \u201c${d.snippet}\u201d` : where;
   }
   const size =
@@ -283,8 +285,9 @@ export async function explainUserScores(userId: string): Promise<{
       include: { skill: { select: { slug: true } } },
     }),
   ]);
+  const impliedBySlug = (detail: unknown) => (detail as { impliedBy?: string } | null)?.impliedBy ?? null;
   const names = await prisma.skill.findMany({
-    where: { slug: { in: evidence.map((e) => e.slug) } },
+    where: { slug: { in: [...evidence.map((e) => e.slug), ...ledger.flatMap((r) => impliedBySlug(r.detail) ?? [])] } },
     select: { slug: true, name: true },
   });
   const nameBySlug = new Map(names.map((n) => [n.slug, n.name]));
@@ -294,10 +297,13 @@ export async function explainUserScores(userId: string): Promise<{
     // Individual peer ratings stay out: with few raters they would identify who gave them.
     if (row.source === "PEER") continue;
     const list = items.get(row.skill.slug) ?? [];
+    const by = impliedBySlug(row.detail);
+    const impliedBy = by && (nameBySlug.get(by) ?? by);
     list.push({
       source: SOURCE_KEY[row.source],
       ref: row.sourceRef,
-      summary: describe(row.source, row.sourceRef, row.detail),
+      summary: describe(row.source, row.sourceRef, row.detail, impliedBy),
+      impliedBy,
       confidence: row.confidence,
       since: row.createdAt,
       demo: (row.detail as { demo?: boolean } | null)?.demo === true,

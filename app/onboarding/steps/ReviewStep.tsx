@@ -54,7 +54,7 @@ export function ReviewStep({
     skillNames: names,
   });
   const pendingReports = reports.filter((r) => r.status === "PENDING");
-  const resumeSkillNames = (evidence?.resume ?? []).flatMap((slug) => names.get(slug) ?? []);
+  const resumeSkillNames = (evidence?.resume ?? []).map((s) => ({ name: names.get(s.slug) ?? s.slug, via: s.impliedBy && (names.get(s.impliedBy) ?? s.impliedBy) }));
 
   return (
     <StepCard>
@@ -105,9 +105,10 @@ export function ReviewStep({
               <Empty message="Loading…" />
             ) : resumeSkillNames.length > 0 ? (
               <div className="flex flex-wrap gap-1.5">
-                {resumeSkillNames.map((name) => (
-                  <Pill key={name} tone="trust">
+                {resumeSkillNames.map(({ name, via }) => (
+                  <Pill key={name} tone={via ? "neutral" : "trust"}>
                     {name}
+                    {via && <span className="ml-1 text-ink-muted">via {via}</span>}
                   </Pill>
                 ))}
               </div>

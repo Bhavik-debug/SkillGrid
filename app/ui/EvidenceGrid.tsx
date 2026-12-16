@@ -15,7 +15,8 @@ import { SKILL_RATING_LABELS } from "@/lib/skills";
 import { cellStyle, type CellLevel } from "./cell-color";
 
 export type { CellLevel };
-export type GridRow = { label: string; cells: CellLevel[] };
+/** `notes` replaces the wording of a cell, by column: "implied by React" instead of "some". */
+export type GridRow = { label: string; cells: CellLevel[]; notes?: Record<number, string> };
 
 const LEVEL_TEXT = ["nothing on file", "light", "some", "solid", "strong"];
 // The self column shows a rating, not a strength of evidence, so it says so.
@@ -91,7 +92,7 @@ export function EvidenceGrid({
               </th>
               {row.cells.map((level, c) => {
                 const isSelf = c === selfColumn;
-                const text = isSelf ? SELF_TEXT[level] : LEVEL_TEXT[level];
+                const text = isSelf ? SELF_TEXT[level] : (row.notes?.[c] ?? LEVEL_TEXT[level]);
                 const crossed = hover !== null && (hover.r === r || hover.c === c);
                 const exact = hover?.r === r && hover?.c === c;
                 return (

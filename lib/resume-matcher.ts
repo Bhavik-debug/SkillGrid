@@ -5,7 +5,7 @@ import type { CatalogSkill } from "@/lib/skill-catalog-core";
 import { impliedSkills } from "@/lib/skill-implications";
 
 /** Recorded with every extracted skill. Bump when matching rules change. */
-export const RESUME_EXTRACTOR_VERSION = "resume/2";
+export const RESUME_EXTRACTOR_VERSION = "resume/3";
 
 export type MatchableSkill = Pick<CatalogSkill, "slug" | "name" | "aliases" | "strictMatch">;
 
@@ -75,13 +75,45 @@ function termPattern(term: string, caseSensitive: boolean): RegExp {
   return new RegExp(`(?<![A-Za-z0-9.])${escapeRegExp(term)}(?![A-Za-z0-9+#])`, caseSensitive ? "" : "i");
 }
 
-export function matchSkillsInText(text: string, catalog: readonly MatchableSkill[]): string[] {
+// Aliases that help someone find a skill in the search box but don't show they
+// have it. Nearly every resume has a GitHub link; that isn't a claim to know Git.
+const SEARCH_ONLY_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  git: ["github", "gitlab", "bitbucket"],
+};
+
+function matchTerms(skill: MatchableSkill): string[] {
+  const skip = SEARCH_ONLY_ALIASES[skill.slug] ?? [];
+  return [skill.name, ...skill.aliases].map((t) => t.trim()).filter((t) => t && !skip.includes(t.toLowerCase()));
+}
+
+// Lowercase on purpose: "Docker.In 2024" is a missing space, not a domain.
+const HOST = "(?:[a-z0-9-]+\\.)+(?:com|org|io|dev|app|in|me|co|ai|edu|gov|xyz|tech|page|site|info|sh)(?![A-Za-z0-9-])";
+const ADDRESS = new RegExp(
+  [
+    "[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+", // email
+    "(?:https?|ftp):\\/\\/[^\\s<>()]+",
+    "\\bwww\\.[^\\s<>()]+",
+    `(?<![\\w.@/-])${HOST}(?:\\/[^\\s<>(),;]*)?`,
+  ].join("|"),
+  "g",
+);
+
+/**
+ * Blanks out email addresses and links, so "github.com/react-fan" isn't read as
+ * a skill. Same length as before, so line numbers still line up. A skill whose
+ * own name looks like a domain (Socket.io) is left alone.
+ */
+export function withoutAddresses(text: string, catalog: readonly MatchableSkill[]): string {
+  const names = new Set(catalog.flatMap((s) => [s.name, ...s.aliases]).map((t) => t.trim().toLowerCase()));
+  return text.replace(ADDRESS, (found) => (names.has(found.split("/")[0].toLowerCase()) ? found : " ".repeat(found.length)));
+}
+
+export function matchSkillsInText(raw: string, catalog: readonly MatchableSkill[]): string[] {
+  const text = withoutAddresses(raw, catalog);
   const skillsSection = skillsSectionText(text);
   const found: string[] = [];
   for (const skill of catalog) {
-    const hit = [skill.name, ...skill.aliases].some((raw) => {
-      const term = raw.trim();
-      if (!term) return false;
+    const hit = matchTerms(skill).some((term) => {
       // A lone letter ("C", "R") is only trusted in a list of skills.
       const haystack = term.length === 1 ? skillsSection : text;
       if (!skill.strictMatch) return termPattern(term, false).test(haystack);
@@ -119,13 +151,15 @@ export function matchSkillsWithEvidence(
   pageOf?: (line: number) => number,
 ): SkillMatchEvidence[] {
   const slugs = new Set(matchSkillsInText(text, catalog));
-  const lines = linesWithSection(text)
+  // Matched without addresses; quoted as written.
+  const written = text.split(/\r?\n/);
+  const lines = linesWithSection(withoutAddresses(text, catalog))
     .map((l, i) => ({ ...l, i }))
     .filter((l) => l.line.trim());
   const out: SkillMatchEvidence[] = [];
   for (const skill of catalog) {
     if (!slugs.has(skill.slug)) continue;
-    const terms = [skill.name, ...skill.aliases].map((t) => t.trim()).filter(Boolean);
+    const terms = matchTerms(skill);
     const hit = (line: string) =>
       terms.some((t) =>
         skill.strictMatch
@@ -138,7 +172,7 @@ export function matchSkillsWithEvidence(
     const line = prose ?? listed;
     out.push({
       slug: skill.slug,
-      snippet: (line?.line.trim() ?? "").slice(0, 160),
+      snippet: (line ? written[line.i].trim() : "").slice(0, 160),
       inSkillsSection: !prose && Boolean(listed),
       confidence: prose && listed ? 0.9 : prose ? 0.8 : 0.6,
       ...(pageOf && line ? { page: pageOf(line.i) } : {}),

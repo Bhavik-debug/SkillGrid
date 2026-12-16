@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 function evidenceText(e: PublicProfile["skills"][number]["evidence"]): string {
   const parts = [
-    e.resume > 0 && "named in their resume",
+    e.resume > 0 && (e.impliedBy ? `implied by ${e.impliedBy} on their resume` : "named in their resume"),
     e.github > 0 && `${e.github} GitHub ${e.github === 1 ? "repository" : "repositories"}`,
     e.peers > 0 && `rated by teammates`,
   ].filter(Boolean);

@@ -18,6 +18,8 @@ const SELF_LEVEL: Record<SkillRatingLevel, CellLevel> = {
 
 // A resume naming a skill is a single document-level mention: "solid" (3).
 const RESUME_LEVEL: CellLevel = 3;
+// Not named, only implied by another skill. Scoring gives it half as well.
+const IMPLIED_LEVEL: CellLevel = 2;
 
 export type GithubSkillLevel = 2 | 3 | 4;
 /** `strength` is the exact 0..1 value behind `level`; payloads before v3 don't have it. */
@@ -114,31 +116,33 @@ export function buildSkillGrid({
   skillNames,
 }: {
   userSkills: readonly UserSkillEntry[];
-  resumeSkills: readonly string[];
+  resumeSkills: readonly ResumeEvidenceSkill[];
   githubSkills: readonly GithubEvidenceSkill[];
   peerSkills?: readonly PeerEvidenceSkill[];
-  /** Names for evidence-only slugs; slugs missing here (and not self-rated) are dropped. */
+  /** Names for evidence-only slugs and for `impliedBy`; slugs missing here (and not self-rated) are dropped. */
   skillNames: ReadonlyMap<string, string>;
 }): SkillGrid {
   const self = new Map(userSkills.map((s) => [s.slug, s]));
-  const resume = new Set(resumeSkills);
+  const resume = new Map(resumeSkills.map((s) => [s.slug, s]));
   const github = new Map(githubSkills.map((s) => [s.slug, s.level]));
   const peer = new Map(peerSkills.map((s) => [s.slug, s.level]));
-  const slugs = new Set([...self.keys(), ...resume, ...github.keys(), ...peer.keys()]);
+  const slugs = new Set([...self.keys(), ...resume.keys(), ...github.keys(), ...peer.keys()]);
 
   const rows = [...slugs]
     .flatMap((slug) => {
       const name = self.get(slug)?.name ?? skillNames.get(slug);
       if (!name) return [];
       const level = self.get(slug)?.level;
+      const impliedBy = resume.get(slug)?.impliedBy;
       const cells: CellLevel[] = [
         level ? SELF_LEVEL[level] : 0,
-        resume.has(slug) ? RESUME_LEVEL : 0,
+        resume.has(slug) ? (impliedBy ? IMPLIED_LEVEL : RESUME_LEVEL) : 0,
         github.get(slug) ?? 0,
         peer.get(slug) ?? 0,
       ];
       const evidence = cells[1] + cells[2] + cells[3];
-      return [{ name, cells, evidence, total: evidence + cells[0] }];
+      const by = impliedBy && (skillNames.get(impliedBy) ?? self.get(impliedBy)?.name ?? impliedBy);
+      return [{ name, cells, notes: by ? { 1: `implied by ${by}` } : undefined, evidence, total: evidence + cells[0] }];
     })
     // Most evidence first, then self-rating, then name.
     .sort((a, b) => b.evidence - a.evidence || b.total - a.total || a.name.localeCompare(b.name));
@@ -146,7 +150,7 @@ export function buildSkillGrid({
   return {
     columns: [...SKILL_GRID_COLUMNS],
     selfColumn: SKILL_GRID_SELF_COLUMN,
-    rows: rows.map((r) => ({ label: r.name, cells: r.cells })),
+    rows: rows.map((r) => ({ label: r.name, cells: r.cells, ...(r.notes ? { notes: r.notes } : {}) })),
     backedCount: rows.filter((r) => r.evidence > 0).length,
   };
 }

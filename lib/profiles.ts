@@ -11,6 +11,14 @@ import { safeHref } from "@/lib/schemas/url";
 import { cached, invalidate } from "@/lib/server/cache";
 import { forbidden, notFound } from "@/lib/server/errors";
 
+export type PublicEvidence = {
+  resume: number;
+  github: number;
+  peers: number;
+  /** Set when their resume doesn't name this skill, only one that requires it: that skill's name. */
+  impliedBy: string | null;
+};
+
 export type PublicProfile = {
   id: string;
   name: string;
@@ -31,13 +39,14 @@ export type PublicProfile = {
     /** Nothing but their own rating behind it. */
     selfOnly: boolean;
     /** How many pieces of evidence each source contributes. Counts only, never the evidence itself. */
-    evidence: { resume: number; github: number; peers: number };
+    evidence: PublicEvidence;
   }[];
   hackathonsJoined: number;
   /** A seeded example account, not a real person. */
   isDemo: boolean;
 };
 
+const NO_EVIDENCE: PublicEvidence = { resume: 0, github: 0, peers: 0, impliedBy: null };
 const TTL_MS = 5 * 60_000;
 const COUNTED = { RESUME: "resume", GITHUB: "github", PEER: "peers" } as const;
 
@@ -46,7 +55,7 @@ export async function getPublicProfile(userId: string): Promise<PublicProfile | 
   // Keyed by the profile owner and invalidated whenever their scores or
   // profile change, so an edit is visible on the next read.
   return cached(`profile:${userId}`, "public", TTL_MS, async () => {
-    const [user, ledger] = await Promise.all([
+    const [user, ledger, implied] = await Promise.all([
       prisma.user.findUnique({
         where: { id: userId },
         select: {
@@ -68,15 +77,23 @@ export async function getPublicProfile(userId: string): Promise<PublicProfile | 
         where: { userId, supersededAt: null, source: { not: "SELF" } },
         _count: { _all: true },
       }),
+      // The skill that implies it is public (it is on the same list). The resume line is not.
+      prisma.$queryRaw<{ skillId: string; name: string }[]>`
+        SELECT e."skillId", s.name FROM skill_evidence e JOIN skills s ON s.slug = e.detail->>'impliedBy'
+        WHERE e."userId" = ${userId} AND e.source = 'RESUME' AND e."supersededAt" IS NULL`,
     ]);
     if (!user?.profile?.onboardingCompletedAt || user.suspendedAt) return null;
     const p = user.profile;
-    const counts = new Map<string, { resume: number; github: number; peers: number }>();
+    const counts = new Map<string, PublicEvidence>();
     for (const row of ledger) {
       if (row.source === "SELF") continue;
-      const c = counts.get(row.skillId) ?? { resume: 0, github: 0, peers: 0 };
+      const c = counts.get(row.skillId) ?? { ...NO_EVIDENCE };
       c[COUNTED[row.source]] = row._count._all;
       counts.set(row.skillId, c);
+    }
+    for (const row of implied) {
+      const c = counts.get(row.skillId);
+      if (c) c.impliedBy = row.name;
     }
     return {
       id: user.id,
@@ -94,7 +111,7 @@ export async function getPublicProfile(userId: string): Promise<PublicProfile | 
         score: s.score,
         verified: s.verified,
         selfOnly: s.selfOnly,
-        evidence: counts.get(s.skillId) ?? { resume: 0, github: 0, peers: 0 },
+        evidence: counts.get(s.skillId) ?? { ...NO_EVIDENCE },
       })),
       hackathonsJoined: user._count.teamMemberships,
       isDemo: user.isDemo,

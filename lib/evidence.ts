@@ -4,7 +4,7 @@ import {
   buildSkillGrid,
   githubSkillsFromPayload,
   peerSkillsFromPayload,
-  resumeSkillsFromPayload,
+  resumeEvidenceFromPayload,
   type SkillGrid,
 } from "@/lib/skill-grid";
 import type { EvidenceSnapshot } from "@/lib/skill-suggestions";
@@ -83,11 +83,11 @@ export async function loadSkillGrid(
     findGithubPayload(userId),
     findPeerPayload(userId),
   ]);
-  const resumeSkills = resumeSkillsFromPayload(resumePayload);
+  const resumeSkills = resumeEvidenceFromPayload(resumePayload);
   const githubSkills = githubSkillsFromPayload(githubPayload);
   const peerSkills = peerSkillsFromPayload(peerPayload);
   const skillNames = await findSkillNames([
-    ...new Set([...resumeSkills, ...githubSkills.map((s) => s.slug), ...peerSkills.map((s) => s.slug)]),
+    ...new Set([...resumeSkills.flatMap((s) => [s.slug, s.impliedBy ?? s.slug]), ...githubSkills.map((s) => s.slug), ...peerSkills.map((s) => s.slug)]),
   ]);
   return {
     userSkills,
@@ -105,12 +105,12 @@ export async function getEvidenceSnapshot(userId: string, resumeEvidenceId: stri
     findActiveResumePayload(userId, resumeEvidenceId),
     findGithubPayload(userId),
   ]);
-  const resume = resumeSkillsFromPayload(resumePayload);
+  const resume = resumeEvidenceFromPayload(resumePayload);
   const github = githubSkillsFromPayload(githubPayload);
-  const names = await findSkillNames([...new Set([...resume, ...github.map((g) => g.slug)])]);
+  const names = await findSkillNames([...new Set([...resume.flatMap((s) => [s.slug, s.impliedBy ?? s.slug]), ...github.map((g) => g.slug)])]);
   return {
     github: github.filter((g) => names.has(g.slug)),
-    resume: resume.filter((slug) => names.has(slug)),
+    resume: resume.filter((s) => names.has(s.slug)),
     names: Object.fromEntries(names),
   };
 }
