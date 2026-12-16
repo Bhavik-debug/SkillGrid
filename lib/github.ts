@@ -1,210 +1,333 @@
+// GitHub evidence: the connection, the sync job, and disconnecting.
+//
+// "github.sync" lists the account's own public, non-fork repositories, reads
+// their languages and topics, and stores one GITHUB EvidenceRecord naming the
+// repositories behind every skill. It authenticates as the OAuth app
+// (client id and secret), which raises the rate limit and needs no user token.
+
+import type { Prisma } from "@prisma/client";
+
+import { GithubOAuthError, githubApiUrl, type GithubIdentity } from "@/lib/github-oauth";
 import {
-  countTopics,
-  githubSkillLevels,
-  qualifyLanguages,
+  GITHUB_EXTRACTOR_VERSION,
+  IGNORED_LANGUAGES,
+  githubSkillsFromRepos,
   recentRepos,
   type GithubSkill,
   type RepoLanguageBytes,
-  type RepoSummary,
 } from "@/lib/github-skills";
+import { PermanentJobError, RetryAfterError } from "@/lib/jobs/core";
+import type { JobRun } from "@/lib/jobs/handlers";
+import { enqueue } from "@/lib/jobs/queue";
+import { prisma } from "@/lib/prisma";
+import { notFound } from "@/lib/server/errors";
+import { logger } from "@/lib/server/logger";
+import { currentContext, shortRef } from "@/lib/server/request-context";
+import { getCatalog, isUniqueViolation, resolveGithubLanguage } from "@/lib/skill-catalog";
 import { findInCatalog } from "@/lib/skill-catalog-core";
-import { getCatalog, resolveGithubLanguage } from "@/lib/skill-catalog";
+import { recomputeUserScoresSafely } from "@/lib/skill-score";
 
-// GitHub is connected as a per-user EVIDENCE source (see app/api/github),
-// not a NextAuth sign-in provider -- see auth.ts. This module holds the
-// OAuth exchange + API calls that route pair uses; it doesn't touch the
-// database, mirroring the resume flow's lib/resume-upload.ts.
-
-export const GITHUB_OAUTH_SCOPE = "read:user";
-export const OAUTH_STATE_COOKIE = "github_oauth_state";
-export const OAUTH_RETURN_TO_COOKIE = "github_oauth_return_to";
-
-// The three places "Connect GitHub" appears (dashboard, onboarding,
-// profile) -- an allowlist rather than a generic "starts with /" check,
-// since this drives a server-side redirect target. Exported so
-// ConnectGithubButton's `returnTo` prop type is derived from this single
-// list instead of keeping its own literal union in sync by hand.
-export const RETURN_TO_ALLOWLIST = ["/dashboard", "/profile", "/onboarding"] as const;
-
-export type GithubReturnTo = (typeof RETURN_TO_ALLOWLIST)[number];
-
-export function sanitizeReturnTo(value: string | null | undefined, fallback: string): string {
-  if (value && (RETURN_TO_ALLOWLIST as readonly string[]).includes(value)) {
-    return value;
-  }
-  return fallback;
-}
-
-function callbackUrl(): string {
-  const base = process.env.AUTH_URL;
-  if (!base) {
-    throw new Error("AUTH_URL is not set -- required to build the GitHub OAuth callback URL.");
-  }
-  return new URL("/api/github/callback", base).toString();
-}
-
-export function buildGithubAuthorizeUrl(state: string): string {
-  const clientId = process.env.GITHUB_CLIENT_ID;
-  if (!clientId) {
-    throw new Error("GITHUB_CLIENT_ID is not set.");
-  }
-  const url = new URL("https://github.com/login/oauth/authorize");
-  url.searchParams.set("client_id", clientId);
-  url.searchParams.set("redirect_uri", callbackUrl());
-  url.searchParams.set("scope", GITHUB_OAUTH_SCOPE);
-  url.searchParams.set("state", state);
-  url.searchParams.set("allow_signup", "false");
-  return url.toString();
-}
-
-export async function exchangeCodeForToken(code: string): Promise<string> {
-  const clientId = process.env.GITHUB_CLIENT_ID;
-  const clientSecret = process.env.GITHUB_CLIENT_SECRET;
-  if (!clientId || !clientSecret) {
-    throw new Error("GitHub OAuth app credentials are not configured.");
-  }
-
-  const res = await fetch("https://github.com/login/oauth/access_token", {
-    method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify({
-      client_id: clientId,
-      client_secret: clientSecret,
-      code,
-      redirect_uri: callbackUrl(),
-    }),
-  });
-
-  if (!res.ok) {
-    throw new Error(`GitHub token exchange failed with status ${res.status}`);
-  }
-  const data = (await res.json()) as { access_token?: string; error?: string; error_description?: string };
-  if (!data.access_token) {
-    throw new Error(`GitHub token exchange failed: ${data.error_description ?? data.error ?? "no access_token"}`);
-  }
-  return data.access_token;
-}
-
-function githubApiHeaders(accessToken: string): HeadersInit {
-  return {
-    Authorization: `Bearer ${accessToken}`,
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "SkillGrid-App",
-  };
-}
-
-export type GithubUser = {
-  login: string;
-  name: string | null;
-  avatarUrl: string | null;
+/** EvidenceRecord.payload for source GITHUB. v1 and v2 are still read by lib/skill-grid.ts. */
+export type GithubEvidencePayload = {
+  version: 3;
+  username: string;
+  verified: true;
+  extractorVersion: string;
+  syncedAt: string;
+  reposScanned: number;
+  skills: GithubSkill[];
+  /** Synthetic evidence of a seeded demo account. Shown as such everywhere. */
+  demo?: true;
 };
 
-export async function fetchGithubUser(accessToken: string): Promise<GithubUser> {
-  const res = await fetch("https://api.github.com/user", { headers: githubApiHeaders(accessToken) });
-  if (!res.ok) {
-    throw new Error(`GitHub user lookup failed with status ${res.status}`);
-  }
-  const data = (await res.json()) as { login: string; name: string | null; avatar_url: string | null };
-  return { login: data.login, name: data.name, avatarUrl: data.avatar_url };
+// ---------------------------------------------------------------------------
+// API client
+// ---------------------------------------------------------------------------
+
+export type GithubRepo = { name: string; pushedAt: string; topics: string[] };
+
+/** What the sync needs from GitHub. Tests pass a fake. */
+export interface GithubClient {
+  /** null when the list hasn't changed since `etag`. */
+  listRepos(username: string, etag: string | null): Promise<{ repos: GithubRepo[]; etag: string | null } | null>;
+  languages(username: string, repo: string): Promise<RepoLanguageBytes>;
 }
 
-const MAX_REPOS_LISTED = 100;
+export class GithubGoneError extends Error {}
+
+export class HttpGithubClient implements GithubClient {
+  constructor(private readonly fetchImpl: typeof fetch = fetch) {}
+
+  private async get(path: string, etag?: string | null): Promise<Response> {
+    const id = process.env.GITHUB_CLIENT_ID;
+    const secret = process.env.GITHUB_CLIENT_SECRET;
+    const res = await this.fetchImpl(`${githubApiUrl()}${path}`, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "SkillGrid-App",
+        ...(id && secret ? { Authorization: `Basic ${Buffer.from(`${id}:${secret}`).toString("base64")}` } : {}),
+        ...(etag ? { "If-None-Match": etag } : {}),
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 403 || res.status === 429) {
+      const wait = rateLimitWaitMs(res.headers, Date.now());
+      if (wait !== null) throw new RetryAfterError("GitHub rate limit reached", wait);
+    }
+    if (res.status === 404) throw new GithubGoneError(`GitHub returned 404 for ${path}`);
+    if (!res.ok && res.status !== 304) throw new Error(`GitHub returned ${res.status} for ${path}`);
+    return res;
+  }
+
+  async listRepos(username: string, etag: string | null) {
+    const res = await this.get(`/users/${encodeURIComponent(username)}/repos?per_page=100&type=owner&sort=pushed`, etag);
+    if (res.status === 304) return null;
+    const repos = (await res.json()) as { name: string; fork: boolean; pushed_at: string | null; topics?: string[] }[];
+    return {
+      // Forks are someone else's work.
+      repos: repos.filter((r) => !r.fork).map((r) => ({ name: r.name, pushedAt: r.pushed_at ?? "", topics: r.topics ?? [] })),
+      etag: res.headers.get("etag"),
+    };
+  }
+
+  async languages(username: string, repo: string) {
+    const res = await this.get(`/repos/${encodeURIComponent(username)}/${encodeURIComponent(repo)}/languages`);
+    return (await res.json()) as RepoLanguageBytes;
+  }
+}
+
+/** How long GitHub asks us to wait, or null when the 403 isn't about rate limits. */
+export function rateLimitWaitMs(headers: Headers, now: number): number | null {
+  const after = Number(headers.get("retry-after"));
+  if (after > 0) return after * 1000;
+  if (headers.get("x-ratelimit-remaining") === "0") {
+    const reset = Number(headers.get("x-ratelimit-reset")) * 1000;
+    return Math.max(1000, (Number.isFinite(reset) && reset > 0 ? reset : now + 60_000) - now);
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Connect, sync, disconnect
+// ---------------------------------------------------------------------------
+
+const syncKey = (userId: string) => `github:${userId}`;
+
+/** Records the account a user proved they own, and queues its first sync. */
+export async function connectGithub(userId: string, identity: GithubIdentity): Promise<void> {
+  const data = {
+    username: identity.login,
+    githubId: identity.id,
+    status: "PENDING" as const,
+    lastError: null,
+    etag: null,
+    requestId: currentContext()?.requestId ?? null,
+    connectedAt: new Date(),
+  };
+  try {
+    await prisma.$transaction(async (tx) => {
+      const before = await tx.githubConnection.findUnique({ where: { userId }, select: { username: true } });
+      // Switching accounts: the old account's repositories are no longer theirs to claim.
+      if (before && before.username.toLowerCase() !== identity.login.toLowerCase()) {
+        await tx.evidenceRecord.deleteMany({ where: { userId, source: "GITHUB" } });
+      }
+      await tx.githubConnection.upsert({ where: { userId }, create: { userId, ...data }, update: data });
+      await tx.profile.upsert({
+        where: { userId },
+        create: { userId, githubUsername: identity.login },
+        update: { githubUsername: identity.login },
+      });
+      await enqueue(tx, "github.sync", { userId }, { dedupeKey: syncKey(userId), maxAttempts: 5 });
+    });
+  } catch (err) {
+    if (isUniqueViolation(err)) throw new GithubOAuthError("account_taken", "GitHub account already connected elsewhere");
+    throw err;
+  }
+}
+
+/** "Sync now". */
+export async function requestGithubSync(userId: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const { count } = await tx.githubConnection.updateMany({
+      where: { userId },
+      // Dropping the ETag forces a full read: this is what someone presses when the result looks wrong.
+      data: { status: "PENDING", lastError: null, etag: null, requestId: currentContext()?.requestId ?? null },
+    });
+    if (count === 0) throw notFound("Connect a GitHub account first.");
+    await enqueue(tx, "github.sync", { userId }, { dedupeKey: syncKey(userId), maxAttempts: 5 });
+  });
+}
+
+export async function disconnectGithub(userId: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await tx.githubConnection.deleteMany({ where: { userId } });
+    await tx.evidenceRecord.deleteMany({ where: { userId, source: "GITHUB" } });
+    await tx.profile.updateMany({ where: { userId }, data: { githubUsername: null } });
+  });
+  await recomputeUserScoresSafely(userId, "GITHUB_SYNCED");
+}
+
 const LANGUAGE_FETCH_CONCURRENCY = 5;
 
-// The user's own (non-fork) public repos. Forks are excluded so a forked
-// repo doesn't misrepresent the user's own work. `topics` comes back in
-// this listing for free.
-export async function fetchOwnedRepos(username: string, accessToken: string): Promise<RepoSummary[]> {
-  const url = new URL(`https://api.github.com/users/${encodeURIComponent(username)}/repos`);
-  url.searchParams.set("per_page", String(MAX_REPOS_LISTED));
-  url.searchParams.set("type", "owner");
-  url.searchParams.set("sort", "pushed");
-
-  const res = await fetch(url, { headers: githubApiHeaders(accessToken) });
-  if (!res.ok) {
-    throw new Error(`GitHub repo listing failed with status ${res.status}`);
-  }
-  const repos = (await res.json()) as { name: string; fork: boolean; pushed_at: string | null; topics?: string[] }[];
-  return repos
-    .filter((r) => !r.fork)
-    .map((r) => ({ name: r.name, pushedAt: r.pushed_at ?? "", topics: r.topics ?? [] }));
-}
-
-/** Bytes of code per language in one repo (every language, not just the primary one). */
-export async function fetchRepoLanguages(owner: string, repo: string, accessToken: string): Promise<RepoLanguageBytes> {
-  const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/languages`;
-  const res = await fetch(url, { headers: githubApiHeaders(accessToken) });
-  if (!res.ok) {
-    throw new Error(`GitHub languages for ${repo} failed with status ${res.status}`);
-  }
-  return (await res.json()) as RepoLanguageBytes;
-}
-
-// Runs fn over items, `limit` at a time. A failure skips that item (null)
-// instead of failing the whole scan -- one private-turned or rate-limited
-// repo shouldn't block connecting GitHub.
-async function mapSettled<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<(R | null)[]> {
-  const results: (R | null)[] = new Array(items.length).fill(null);
+async function mapLimited<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
   let next = 0;
-  async function worker() {
-    while (next < items.length) {
-      const i = next++;
-      try {
-        results[i] = await fn(items[i]);
-      } catch (err) {
-        console.error("GitHub scan skipped a repo:", err);
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
       }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
+    }),
+  );
+  return out;
 }
 
 /**
- * Languages (by bytes, across the 30 most recently pushed repos) and topics
- * (across all owned repos) -> scored skills. Languages may add catalog
- * entries (resolveGithubLanguage); topics only count when they match one.
+ * Repositories -> skills. Languages may add catalog entries (linguist names
+ * are a trusted vocabulary); topics only count when they match one.
  */
-export async function scanGithubSkills(
+export async function scanAccount(
   username: string,
-  accessToken: string,
+  repos: readonly GithubRepo[],
+  client: GithubClient,
 ): Promise<{ skills: GithubSkill[]; reposScanned: number }> {
-  const repos = await fetchOwnedRepos(username, accessToken);
-  const recent = recentRepos(repos);
-  const perRepo = (
-    await mapSettled(recent, LANGUAGE_FETCH_CONCURRENCY, (r) => fetchRepoLanguages(username, r.name, accessToken))
-  ).filter((bytes): bytes is RepoLanguageBytes => bytes !== null);
-
-  const languages: (ReturnType<typeof qualifyLanguages>[number] & { slug: string })[] = [];
-  for (const stat of qualifyLanguages(perRepo)) {
+  const recent = recentRepos([...repos]);
+  const languages = await mapLimited(recent, LANGUAGE_FETCH_CONCURRENCY, async (r) => {
     try {
-      const skill = await resolveGithubLanguage(stat.language);
-      languages.push({ ...stat, slug: skill.slug });
+      return await client.languages(username, r.name);
     } catch (err) {
-      console.error(`GitHub language "${stat.language}" could not be resolved; skipping it`, err);
+      // One repository made private mid-scan shouldn't fail the rest; a rate limit must.
+      if (err instanceof RetryAfterError) throw err;
+      logger.warn("github scan skipped a repository", { err });
+      return {};
     }
+  });
+  const slugByLanguage = new Map<string, string>();
+  for (const name of new Set(languages.flatMap((l) => Object.keys(l)))) {
+    if (IGNORED_LANGUAGES.has(name)) continue;
+    slugByLanguage.set(name, (await resolveGithubLanguage(name)).slug);
   }
-
   const catalog = await getCatalog();
-  const topics: { slug: string; repos: number }[] = [];
-  for (const [topic, count] of countTopics(repos)) {
-    const skill = findInCatalog(catalog, topic);
-    if (skill) topics.push({ slug: skill.slug, repos: count });
-  }
-
-  return { skills: githubSkillLevels({ languages, topics }), reposScanned: recent.length };
+  const scanned = new Set(recent.map((r) => r.name));
+  const withLanguages = [
+    ...recent.map((r, i) => ({ ...r, languages: languages[i] })),
+    // Beyond the newest 30, topics still count; they came with the listing for free.
+    ...repos.filter((r) => !scanned.has(r.name)).map((r) => ({ ...r, languages: {} })),
+  ];
+  const skills = githubSkillsFromRepos(withLanguages, {
+    language: (name) => slugByLanguage.get(name) ?? null,
+    topic: (name) => findInCatalog(catalog, name)?.slug ?? null,
+  });
+  return { skills, reposScanned: recent.length };
 }
 
-// EvidenceRecord.payload shape for source: "GITHUB" (spec 4.1). v1 payloads
-// (languages: slug[]) are still read by lib/skill-grid.ts.
-export type GithubEvidencePayload = {
-  version: 2;
+/** Handler of the "github.sync" job. Safe to run twice: it replaces the whole record. */
+export async function syncGithub(userId: string, run: JobRun, client: GithubClient = new HttpGithubClient()): Promise<string> {
+  const conn = await prisma.githubConnection.findUnique({ where: { userId } });
+  if (!conn) return "not connected"; // disconnected while queued
+  await prisma.githubConnection.updateMany({ where: { userId }, data: { status: "SYNCING" } });
+
+  try {
+    const hasEvidence = (await prisma.evidenceRecord.count({ where: { userId, source: "GITHUB" } })) > 0;
+    const listing = await client.listRepos(conn.username, hasEvidence ? conn.etag : null);
+    if (listing === null) {
+      await prisma.githubConnection.updateMany({ where: { userId }, data: { status: "OK", lastSyncedAt: new Date(), lastError: null } });
+      return "unchanged";
+    }
+    const { skills, reposScanned } = await scanAccount(conn.username, listing.repos, client);
+    const payload: GithubEvidencePayload = {
+      version: 3,
+      username: conn.username,
+      verified: true,
+      extractorVersion: GITHUB_EXTRACTOR_VERSION,
+      syncedAt: new Date().toISOString(),
+      reposScanned,
+      skills,
+    };
+    const saved = await prisma.$transaction(async (tx) => {
+      // Lock and re-check: the user may have disconnected or switched accounts during the scan.
+      const [row] = await tx.$queryRaw<{ username: string }[]>`
+        SELECT username FROM github_connections WHERE "userId" = ${userId} FOR UPDATE`;
+      if (!row || row.username !== conn.username) return false;
+      await tx.evidenceRecord.deleteMany({ where: { userId, source: "GITHUB" } });
+      await tx.evidenceRecord.create({ data: { userId, source: "GITHUB", payload: payload as unknown as Prisma.InputJsonValue } });
+      await tx.githubConnection.update({
+        where: { userId },
+        data: { status: "OK", lastSyncedAt: new Date(), lastError: null, etag: listing.etag, repoCount: listing.repos.length },
+      });
+      return true;
+    });
+    if (saved) await recomputeUserScoresSafely(userId, "GITHUB_SYNCED");
+    return `${skills.length} skills from ${reposScanned} repositories`;
+  } catch (err) {
+    const gone = err instanceof GithubGoneError;
+    const final = gone || run.attempt >= run.maxAttempts;
+    await prisma.githubConnection.updateMany({
+      where: { userId },
+      data: { status: final ? "FAILED" : "PENDING", lastError: syncErrorText(err, conn.username, final) },
+    });
+    if (gone) throw new PermanentJobError(err.message);
+    throw err;
+  }
+}
+
+function syncErrorText(err: unknown, username: string, final: boolean): string | null {
+  if (err instanceof GithubGoneError) {
+    return `GitHub has no account called ${username} any more. Disconnect it and connect your current account.`;
+  }
+  if (err instanceof RetryAfterError && !final) return "GitHub is limiting requests right now. The sync will run again on its own.";
+  if (!final) return null;
+  const ref = currentContext()?.requestId;
+  return `GitHub couldn't be read. Use "Sync now" to try again${ref ? `, and quote reference ${shortRef(ref)} if it keeps failing` : ""}.`;
+}
+
+const RESYNC_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Periodic job: queues a sync for accounts not read in a week, oldest first. */
+export async function queueStaleGithubSyncs(now = new Date(), limit = 100): Promise<number> {
+  const stale = await prisma.githubConnection.findMany({
+    where: {
+      status: { in: ["OK", "FAILED"] },
+      OR: [{ lastSyncedAt: null }, { lastSyncedAt: { lt: new Date(now.getTime() - RESYNC_AFTER_MS) } }],
+      user: { isDemo: false, suspendedAt: null },
+    },
+    orderBy: { lastSyncedAt: "asc" },
+    take: limit,
+    select: { userId: true },
+  });
+  for (const { userId } of stale) {
+    await enqueue(prisma, "github.sync", { userId }, { dedupeKey: syncKey(userId), maxAttempts: 5 });
+  }
+  return stale.length;
+}
+
+export type GithubStatus = {
   username: string;
-  name: string | null;
-  avatarUrl: string | null;
-  verified: true;
-  connectedAt: string;
-  reposScanned: number;
-  skills: GithubSkill[];
+  status: "PENDING" | "SYNCING" | "OK" | "FAILED";
+  lastSyncedAt: string | null;
+  error: string | null;
+  repoCount: number;
+  skillCount: number;
+  demo: boolean;
 };
+
+/** What the profile and the onboarding step show. Null when nothing is connected. */
+export async function getGithubStatus(userId: string): Promise<GithubStatus | null> {
+  const [conn, record] = await Promise.all([
+    prisma.githubConnection.findUnique({ where: { userId } }),
+    prisma.evidenceRecord.findFirst({ where: { userId, source: "GITHUB" }, select: { payload: true } }),
+  ]);
+  if (!conn) return null;
+  const payload = record?.payload as Partial<GithubEvidencePayload> | undefined;
+  return {
+    username: conn.username,
+    status: conn.status,
+    lastSyncedAt: conn.lastSyncedAt?.toISOString() ?? null,
+    error: conn.lastError,
+    repoCount: conn.repoCount,
+    skillCount: payload?.skills?.length ?? 0,
+    demo: payload?.demo === true,
+  };
+}
