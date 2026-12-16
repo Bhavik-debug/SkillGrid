@@ -10,16 +10,21 @@ import { buttonBase, primaryButtonClass, secondaryButtonClass } from "./primitiv
 // GitHub's consent screen; `returnTo` says where the callback should send
 // the user back to (validated server-side against an allowlist).
 export function ConnectGithubButton({
+  configured,
   returnTo,
   variant = "secondary",
   className = "",
   children = "Connect GitHub",
 }: {
+  /** githubConfigured(), read on the server. Without credentials there is nothing to click. */
+  configured: boolean;
   returnTo: GithubReturnTo;
   variant?: "primary" | "secondary";
   className?: string;
   children?: React.ReactNode;
 }) {
+  if (!configured) return <p className={`text-sm text-ink-muted ${className}`}>GitHub isn&apos;t configured on this server.</p>;
+
   const variantClass = variant === "primary" ? primaryButtonClass : secondaryButtonClass;
 
   return (

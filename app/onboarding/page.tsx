@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { githubErrorText } from "@/app/ui/ConnectGithubButton";
+import { githubConfigured } from "@/lib/config";
 import { getGithubStatus } from "@/lib/github";
 import { listResumes } from "@/lib/resumes";
 import { getSessionUser } from "@/lib/server/authz";
@@ -51,6 +52,7 @@ export default async function OnboardingPage({ searchParams }: PageProps<"/onboa
           initialSkills={{ skills, reports }}
           resumes={resumes}
           github={github}
+          githubConfigured={githubConfigured()}
           githubError={githubError}
         />
       </main>

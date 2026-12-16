@@ -8,12 +8,14 @@ import { StepShell } from "./StepShell";
 // Connecting leaves the site for GitHub's consent screen and comes back here.
 // The sync that follows runs in the background, so nobody waits for it.
 export function GithubStep({
+  configured,
   status,
   connectionError,
   onContinue,
   onSkip,
   onBack,
 }: {
+  configured: boolean;
   status: GithubStatus | null;
   connectionError: string | null;
   onContinue: () => void;
@@ -51,11 +53,13 @@ export function GithubStep({
                 <TrustBadge pending className="self-start">
                   Not connected
                 </TrustBadge>
-                <p className="text-sm text-ink-muted">You&apos;ll go to GitHub to approve, then come straight back here.</p>
+                <p className="text-sm text-ink-muted">{configured
+                    ? "You'll go to GitHub to approve, then come straight back here."
+                    : "Skip this step. Everything else works without it."}</p>
               </>
             )}
           </div>
-          {!status && <ConnectGithubButton returnTo="/onboarding" className="shrink-0" />}
+          {!status && <ConnectGithubButton configured={configured} returnTo="/onboarding" className="shrink-0" />}
         </div>
 
         <p className="text-xs text-ink-muted">We only read your public profile and repos. Nothing is posted on your behalf.</p>

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { signIn } from "@/auth";
-import { allowedEmailDomains, demoLoginEnabled, orgName, orgShortName } from "@/lib/config";
+import { allowedEmailDomains, demoLoginEnabled, integrations, orgName, orgShortName } from "@/lib/config";
 import { getSessionUser } from "@/lib/server/authz";
 import { Eyebrow, GoogleIcon, PrimaryButton, SecondaryButton } from "@/app/ui/primitives";
 import { EvidenceGrid, GridLegend, type GridRow } from "@/app/ui/EvidenceGrid";
@@ -91,6 +91,7 @@ function SignInButton({
     <form
       action={async () => {
         "use server";
+        if (!integrations().google) redirect("/?error=NotConfigured");
         await signIn("google");
       }}
     >
@@ -203,7 +204,13 @@ export default async function LandingPage({
                 </div>
               )}
 
-              {error && error !== "AccessDenied" && error !== "Suspended" && (
+              {error === "NotConfigured" && (
+                <p role="alert" className="w-full max-w-md rounded-theme-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-ink">
+                  Google sign-in isn&apos;t configured on this server, so nobody can sign in yet. If you run it, set
+                  GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.
+                </p>
+              )}
+              {error && error !== "AccessDenied" && error !== "Suspended" && error !== "NotConfigured" && (
                 <p role="alert" className="w-full max-w-md rounded-theme-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-ink">
                   Sign-in didn&apos;t finish. Please try again.
                 </p>

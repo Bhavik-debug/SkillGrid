@@ -18,6 +18,9 @@ test("signed-out visitors see the landing page and nothing else", async ({ page 
   expect(csp).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'(;|$)/);
   expect(csp).not.toContain("unsafe-eval");
   expect(res!.headers()).toMatchObject({ "x-frame-options": "DENY", "x-content-type-options": "nosniff" });
+  // This server has no Google credentials. Say so instead of sending people to a Google error.
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "isn't configured on this server" })).toBeVisible();
   for (const path of MEMBER_PAGES) {
     await page.goto(path);
     expect(new URL(page.url()).pathname, path).toBe("/");

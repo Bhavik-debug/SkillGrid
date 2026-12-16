@@ -1,52 +1,72 @@
 # Scoring and team formation
 
-Both algorithms are deterministic, pure functions (`lib/skill-score-core.ts`,
-`lib/team-formation-core.ts`) with exhaustive unit tests. Every number a user
-sees can be traced back to its inputs.
+The algorithms are deterministic, pure functions (`lib/skill-score-core.ts`,
+`lib/github-skills.ts`, `lib/team-formation-core.ts`) with unit tests. Every number a user
+sees can be traced back to its inputs. No LLM takes part in scoring or ranking.
 
 ## Evidence score (per skill, 0–100)
 
-Each source contributes up to a fixed weight; levels are on a 0/2/3/4 scale
-(none/beginner/intermediate/advanced):
+Each source earns a share (0..1) of a fixed number of points:
 
-| Source | Weight | Contribution |
+| Source | Points | Share earned |
 |---|---|---|
-| GitHub (bytes of code per language, repo topics) | 45 | `45 × level/4` |
-| Peer ratings (lower median across teammates) | 25 | `25 × level/4` |
-| Resume (skill found on the active resume) | 20 | `20` if present |
-| Self-rating | 10 | `10 × level/4` |
+| GitHub | 45 | see below |
+| Peer ratings | 25 | `mean rating / 5`, times 0.6 while there is only one rater |
+| Resume | 20 | 1 when the skill is named, 0.5 when another skill only implies it (FastAPI ⇒ Python) |
+| Self-rating | 10 | 0.5 just starting · 0.75 comfortable · 1 confident |
 
-`score = round(sum)`. The profile score is the mean of the top five skill scores,
-zero-padded (so one strong skill can't masquerade as a strong profile).
+Only the final sum is rounded. The profile score is the mean of the top five skill scores,
+zero-padded, so one strong skill can't pass for a strong profile.
 
-**Verification status** is derived, never claimed:
+**GitHub share.** 0.3 for appearing at all, up to 0.42 for the skill's share of all code (a
+square root, full at 40% of the bytes), and up to 0.28 for the number of repositories (full
+at 4). The total is multiplied by recency: 1 for work pushed in the last 6 months, falling
+to 0.5 at 3 years. A topic with no matching code stops at 0.6, because it is only a label.
+Forks don't count, and a language needs 1% of some repository or two repositories.
 
-- `verified` — GitHub or peer evidence exists (third-party)
-- `supported` — on the active resume only (a document, but self-authored)
-- `claimed` — self-rating only
+**Peer share.** One enthusiastic friend can give at most 60% of the peer points. The second
+rater lifts that ceiling to 100%; later raters only move the mean.
 
-An "advanced" self-rating alone scores **10/100** and stays `claimed`: unverified
-claims cannot outrank verified work. The breakdown per skill and source is shown on
-`/profile/grid` and returned by `GET /api/v1/me/score`; every change to the profile
-score is appended to `score_history`.
+**Status** is derived, never claimed:
 
-Resume extraction records provenance for each skill: the line it was found on,
-whether it was in a Skills list or used in prose (project/experience), and a
-confidence (0.6 list-only, 0.8 prose, 0.9 both).
+- `verified`: GitHub evidence, or ratings from at least two teammates
+- `supported`: on the active resume, or rated by one teammate
+- `claimed`: a self-rating and nothing else
+
+A "confident" self-rating alone scores **10/100** and stays `claimed`.
+
+### Provenance
+
+`skill_evidence` is an append-only ledger with one row per contribution: which resume page
+and snippet, which repository, bytes and last push, or which rating, plus the extractor's
+version. A correction never edits a row. It sets `supersededAt` and adds a new one. The grid
+page and `GET /api/v1/me/score` list the rows behind each number. Other members see counts and
+sources, not snippets.
+
+### Versions and history
+
+Every stored score carries `scoringVersion`. Raising `SCORING_VERSION` makes the
+`scores.policy` job recompute everyone who is behind, in batches. `score_history` gets a row
+only when the profile score changes, with the reason; changes for the same reason
+within ten minutes update the last row, so clicking through ratings doesn't fill the history.
+
+Version 2 (current) replaced three coarse levels with the shares above and raised peer
+verification from one teammate to two.
 
 ## Team formation
 
-Inputs: the team's requirements (catalog skills with weight 1–3, default 2,
-from "looking for" or an override), current members' skill scores, and a
-candidate pool (one SQL query: onboarded users not already in a team for this
-hackathon who hold ≥1 required skill, pre-ranked by summed matching score,
-capped at 200).
+Inputs: up to five catalog skills with a priority (must 3, important 2, nice to have 1),
+the members' scores, and a candidate pool from one SQL query: onboarded, not suspended, not
+already in a team for this hackathon, holding at least one needed skill, capped at 200.
 
-**Coverage.** A requirement is covered by the strongest member's score,
-saturating at 60 (a solid, evidenced skill):
+**Coverage.** A need is covered by the strongest member's value, which saturates at a target
+(60 by default, `COVERAGE_TARGET`):
 
-    cov(r) = min(1, max_{m ∈ team} score(m, r) / 60)
+    cov(r) = min(1, max_{m ∈ team} value(m, r) / 60)
     F(T)   = Σ_r w_r · cov_T(r) / Σ_r w_r          (weighted coverage, 0..1)
+
+`value` is the score, **halved when only the person's own rating is behind it**. The viewer can
+switch that discount off.
 
 **Candidate score** against the current team:
 
@@ -54,34 +74,35 @@ saturating at 60 (a solid, evidenced skill):
 
 | Term | Meaning |
 |---|---|
-| `gain` | Marginal weighted coverage the candidate adds, `Σ w_r·max(0, cov_c(r) − cov_T(r)) / Σ w_r` |
-| `evidence` | ½ · share of the candidate's matching score that is verified + ½ · profile score/100 |
-| `availability` | Mean overlap with current members (weekdays vs weekends = 0; flexible/both = 1; unknown = ½) |
-| `intent` | 1 if they marked themselves "looking for a team" in this hackathon |
+| `gain` | Weighted coverage the candidate adds |
+| `evidence` | ½ · share of the matching score that is verified + ½ · profile score/100 |
+| `availability` | Overlap of free days with the members, and of preferred hours (converted from each time zone to UTC) when both gave them |
+| `intent` | 1 if they said they're looking for a team in this hackathon |
 
 Ties break on `userId`, so results are stable.
 
-**Planning the open seats (greedy weighted max-coverage).** `F` is monotone
-submodular (a per-requirement max over members, summed with non-negative
-weights). Picking, at each step, the candidate with the highest marginal gain
-and re-scoring the rest against the updated coverage is the classic greedy for
-max-coverage, guaranteed within **(1 − 1/e) ≈ 63%** of the optimal team of the
-same size. Planning stops early when no one adds coverage — adding a fourth
-React expert to a team that needs a DBA is not a recommendation.
+**Filling the seats: greedy.** At each step, take the candidate with the highest total against
+the coverage so far, then re-score the rest. It stops when nobody adds coverage: a fourth
+React expert is no recommendation for a team that needs a database person.
 
-This is why ranking alone is not enough: independent ranking would return the
-three strongest React developers; the greedy plan returns one React developer,
-one database developer and one DevOps developer (`tests/team-formation-core.test.ts`).
+`F` is monotone and submodular, so a greedy that looks at coverage alone is within
+(1 − 1/e) ≈ 63% of the best team. Ours also weighs evidence, availability and intent, so that
+bound is a guide here and not a guarantee. This is why we also compute the real optimum.
 
-**Explanations.** Each recommendation lists matched skills (score, verified or
-not, coverage added), required skills it doesn't cover, plain-language reasons,
-and the exact formula with its terms. Recommendations never mention a skill the
-candidate doesn't have a stored score for.
+**Filling the seats: exact.** For up to three seats, `optimalTeam()` searches every
+combination and returns the best possible coverage. Someone can be dropped from the search
+when at least as many others as there are seats match or beat them on *every* need: any team
+with them has an equal or better team without them. That keeps the answer exact, with no cap on
+the pool. On 2,000 random candidates the search stays under two seconds (a unit test checks
+it); with the real pool of at most 200, the whole request took 27 ms at p95. The tests compare it with brute force on
+random pools and check that it is never worse than greedy.
 
-**Complexity.** Ranking is O(P·R) for P candidates and R requirements; planning
-is O(S·P·R) for S open seats (S ≤ team size). With P ≤ 200, R ≤ 10, S ≤ 5 this is
-≤ 10⁴ operations; measured end-to-end latency including queries is ~35 ms p50 on
-5,000 profiles (see README).
+The page shows both numbers. When the optimum covers more, it names that team and says what
+the suggested picks weighed instead.
+
+**Explanations.** Each candidate lists matched skills and what each adds, needs they
+don't cover, the formula with its terms and, when they weren't picked, one line on why
+(already covered, no common free days, or fewer points).
 
 ## Project requirement extraction
 

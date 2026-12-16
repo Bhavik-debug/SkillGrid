@@ -4,6 +4,7 @@ import Link from "next/link";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { loadSkillGrid } from "@/lib/evidence";
+import { githubConfigured } from "@/lib/config";
 import { getGithubStatus } from "@/lib/github";
 import { AVAILABILITY_LABELS, DAY_PART_LABELS } from "@/lib/onboarding-options";
 import { getReceivedFeedback } from "@/lib/peer-feedback";
@@ -239,7 +240,7 @@ export default async function ProfilePage({
               github ? (
                 !github.demo && <GithubControls busy={github.status === "PENDING" || github.status === "SYNCING"} />
               ) : (
-                <ConnectGithubButton returnTo="/profile" variant="primary" className="px-3 py-1.5 text-xs" />
+                <ConnectGithubButton configured={githubConfigured()} returnTo="/profile" variant="primary" className="px-3 py-1.5 text-xs" />
               )
             }
           />

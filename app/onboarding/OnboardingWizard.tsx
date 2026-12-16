@@ -55,6 +55,7 @@ export type WizardProps = {
   initialSkills: SkillEditorState;
   resumes: ResumeView[];
   github: GithubStatus | null;
+  githubConfigured: boolean;
   /** Why connecting GitHub failed, when the user has just come back from it. */
   githubError: string | null;
 };
@@ -82,7 +83,7 @@ export function OnboardingWizard(props: WizardProps) {
 const resumesBusy = (rs: ResumeView[]) => rs.some((r) => r.status === "PENDING" || r.status === "PROCESSING");
 const githubBusy = (g: GithubStatus | null) => g?.status === "PENDING" || g?.status === "SYNCING";
 
-function Wizard({ userId, initialSkills, resumes: initialResumes, github: initialGithub, githubError }: WizardProps) {
+function Wizard({ userId, initialSkills, resumes: initialResumes, github: initialGithub, githubConfigured, githubError }: WizardProps) {
   const [state, setState] = useState<Draft>(() => loadDraft(userId));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -227,6 +228,7 @@ function Wizard({ userId, initialSkills, resumes: initialResumes, github: initia
 
               {currentKey === "github" && (
                 <GithubStep
+                  configured={githubConfigured}
                   status={github}
                   connectionError={githubError}
                   onContinue={next}
