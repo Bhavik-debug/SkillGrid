@@ -5,18 +5,24 @@
 // full and shown to the user as a generic message that quotes the reference,
 // so a report ("ref 3f2a9c1b") leads straight to the log line.
 
-import { randomUUID } from "node:crypto";
-
+import { headers } from "next/headers";
 import { unstable_rethrow } from "next/navigation";
 
 import { AppError, type ErrorCode } from "@/lib/server/errors";
 import { logger } from "@/lib/server/logger";
-import { runWithContext, setContextUser, shortRef } from "@/lib/server/request-context";
+import { requestIdFrom, runWithContext, setContextUser, shortRef } from "@/lib/server/request-context";
 
 export type ActionFailure = { ok: false; code: ErrorCode; error: string; requestId: string };
 export type ActionResult<T extends object = object> = ({ ok: true } & T) | ActionFailure;
 
-export const newRequestId = () => randomUUID();
+/** The id on the response the browser gets (set in proxy.ts), so both lead to the same log lines. */
+async function actionRequestId(): Promise<string> {
+  try {
+    return requestIdFrom(await headers());
+  } catch {
+    return crypto.randomUUID(); // called outside a request: tests and scripts
+  }
+}
 
 export function unexpectedMessage(requestId: string, what = "Something went wrong."): string {
   return `${what} Please try again. If it keeps happening, quote reference ${shortRef(requestId)}.`;
@@ -31,7 +37,7 @@ export async function runAction<T>(
   work: (ctx: { requestId: string; setUser: (id: string) => void }) => Promise<T>,
   opts: { what?: string } = {},
 ): Promise<T | ActionFailure> {
-  const requestId = newRequestId();
+  const requestId = await actionRequestId();
   return runWithContext({ requestId }, async () => {
     const started = Date.now();
     let outcome = "ok";

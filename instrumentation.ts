@@ -18,6 +18,7 @@ export const onRequestError: Instrumentation.onRequestError = async (err, reques
   const { logger } = await import("@/lib/server/logger");
   logger.error("unhandled request error", {
     err,
+    requestId: request.headers["x-request-id"],
     digest: (err as { digest?: string }).digest,
     method: request.method,
     // Without the query string, which can hold OAuth codes.

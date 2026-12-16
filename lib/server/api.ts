@@ -9,14 +9,12 @@
 //   - one response envelope: { data, meta? } or { error: { code, message, details?, requestId } }
 //   - structured logs with latency, and no internal detail leaked on 500s
 
-import { randomUUID } from "node:crypto";
-
 import { NextResponse, type NextRequest } from "next/server";
 import { AppError, forbidden, notFound } from "@/lib/server/errors";
 import { UNSAFE_METHODS as UNSAFE, clientIp, expectedOrigins, isSameOrigin, pathSegment } from "@/lib/server/http";
 import { requireAdmin, requireUser, type SessionUser } from "@/lib/server/authz";
 import { logger, type Logger } from "@/lib/server/logger";
-import { runWithContext, setContextUser } from "@/lib/server/request-context";
+import { requestIdFrom, runWithContext, setContextUser } from "@/lib/server/request-context";
 import { RATE_LIMITS, enforceRateLimit, rateLimitHeaders, type RateLimitRule } from "@/lib/server/rate-limit";
 
 
@@ -54,7 +52,7 @@ export function route<P = Record<string, never>>(
   handler: (ctx: ApiContext<P>) => Promise<ApiResponse<unknown> | Response>,
 ) {
   return async (req: NextRequest, context: { params: Promise<P> }): Promise<Response> => {
-    const requestId = req.headers.get("x-request-id")?.slice(0, 64) || randomUUID();
+    const requestId = requestIdFrom(req.headers);
     const started = Date.now();
     return runWithContext({ requestId }, async () => {
     const log = logger.child({ requestId, method: req.method, path: req.nextUrl.pathname });

@@ -4,6 +4,14 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 
+export const REQUEST_ID_HEADER = "x-request-id";
+
+/** The id a trusted proxy or client sent if it looks like one, otherwise a new one. */
+export function requestIdFrom(headers: Headers): string {
+  const given = headers.get(REQUEST_ID_HEADER);
+  return given && /^[\w.:-]{8,64}$/.test(given) ? given : crypto.randomUUID();
+}
+
 export type RequestContext = { requestId: string; userId?: string };
 
 const holder = globalThis as unknown as { __sgRequestContext?: AsyncLocalStorage<RequestContext> };
