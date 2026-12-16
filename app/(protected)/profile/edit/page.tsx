@@ -4,6 +4,7 @@ import Link from "next/link";
 import { SectionCard } from "@/app/ui/primitives";
 import { getOwnProfile } from "@/lib/profiles";
 import { pageUser } from "@/lib/server/page";
+import { timeZoneOptions } from "@/lib/time-zones";
 
 import { PageHeader } from "../../dashboard/PageHeader";
 import { DeleteAccount } from "./DeleteAccount";
@@ -20,7 +21,7 @@ export default async function EditProfilePage() {
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-8 sm:px-6 sm:py-10">
       <PageHeader eyebrow="Profile" title="Edit profile" description="What teammates see about you, next to your skills." />
       <SectionCard title="About you">
-        <ProfileEditor profile={profile} timeZones={Intl.supportedValuesOf("timeZone")} />
+        <ProfileEditor profile={profile} timeZones={timeZoneOptions()} />
       </SectionCard>
       <SectionCard title="Your data">
         <div className="flex flex-col gap-6">

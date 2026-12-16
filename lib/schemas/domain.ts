@@ -10,6 +10,7 @@ import { MAX_COMMENT_LENGTH, MAX_SKILLS_PER_TEAMMATE } from "@/lib/peer-feedback
 import { id, slug } from "@/lib/server/schemas";
 import { projectLinks } from "@/lib/schemas/url";
 import { SKILL_RATING_LEVELS } from "@/lib/skills";
+import { canonicalTimeZone } from "@/lib/time-zones";
 
 export const MAX_BIO_LENGTH = 400;
 export const MAX_LOOKING_FOR = 5;
@@ -24,14 +25,15 @@ const plainText = (max: number) =>
      
     .transform((s) => s.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").trim() || null);
 
-function isTimeZone(tz: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}
+/** Any IANA zone or alias, stored under its current name: Asia/Calcutta becomes Asia/Kolkata. */
+const timeZone = z
+  .string()
+  .max(64)
+  .transform((tz, ctx) => {
+    const zone = canonicalTimeZone(tz);
+    if (!zone) ctx.addIssue({ code: "custom", message: "Pick a time zone from the list." });
+    return zone ?? z.NEVER;
+  });
 
 export const interests = z
   .array(z.string())
@@ -58,7 +60,7 @@ export const profilePatch = z
     bio: plainText(MAX_BIO_LENGTH).nullable(),
     interestTags: interests,
     availability,
-    timeZone: z.string().max(64).refine(isTimeZone, "Pick a time zone from the list.").nullable(),
+    timeZone: timeZone.nullable(),
     preferredHours: z
       .array(z.enum(DAY_PARTS))
       .max(DAY_PARTS.length)

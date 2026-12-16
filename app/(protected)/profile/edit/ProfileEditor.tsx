@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 
 import { ProjectLinksEditor } from "@/app/ui/ProjectLinksEditor";
 import { PrimaryButton } from "@/app/ui/primitives";
@@ -15,9 +15,14 @@ import {
 } from "@/lib/onboarding-options";
 import { projectLinkError } from "@/lib/schemas/url";
 
+import { canonicalTimeZone, type TimeZoneOption } from "@/lib/time-zones";
+
 import { saveProfileAction } from "../actions";
+import { TimeZonePicker } from "./TimeZonePicker";
 
 const MAX_BIO = 400;
+const never = () => () => {};
+const browserZone = () => canonicalTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
 const fieldClass = "w-full rounded-theme-md border border-border-strong bg-surface px-3 py-2 text-sm text-ink";
 const legendClass = "text-sm font-medium text-ink";
 
@@ -34,10 +39,14 @@ function toggle<T>(list: T[], item: T): T[] {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 }
 
-export function ProfileEditor({ profile, timeZones }: { profile: Values; timeZones: string[] }) {
+export function ProfileEditor({ profile, timeZones }: { profile: Values; timeZones: TimeZoneOption[] }) {
   const [v, setV] = useState<Values>(profile);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [saving, startTransition] = useTransition();
+  // Nobody should have to look up their own zone: start from the browser's unless they cleared it.
+  const detectedZone = useSyncExternalStore(never, browserZone, () => null);
+  const [zoneCleared, setZoneCleared] = useState(false);
+  const zone = v.timeZone ?? (zoneCleared ? null : detectedZone);
 
   function patch(next: Partial<Values>) {
     setV((prev) => ({ ...prev, ...next }));
@@ -52,7 +61,7 @@ export function ProfileEditor({ profile, timeZones }: { profile: Values; timeZon
     e.preventDefault();
     if (problem) return;
     startTransition(async () => {
-      setResult(await saveProfileAction({ ...v, bio: v.bio ?? "", timeZone: v.timeZone || null }));
+      setResult(await saveProfileAction({ ...v, bio: v.bio ?? "", timeZone: zone }));
     });
   }
 
@@ -112,19 +121,15 @@ export function ProfileEditor({ profile, timeZones }: { profile: Values; timeZon
       </fieldset>
 
       <div className="grid gap-6 sm:grid-cols-2">
-        <label className="flex flex-col gap-1.5">
-          <span className={legendClass}>Time zone (optional)</span>
-          <select value={v.timeZone ?? ""} onChange={(e) => patch({ timeZone: e.target.value || null })} className={fieldClass}>
-            <option value="">Not set</option>
-            {/* A stored zone the server's list lacks (an alias) must stay selectable. */}
-            {v.timeZone && !timeZones.includes(v.timeZone) && <option value={v.timeZone}>{v.timeZone}</option>}
-            {timeZones.map((z) => (
-              <option key={z} value={z}>
-                {z.replaceAll("_", " ")}
-              </option>
-            ))}
-          </select>
-        </label>
+        <TimeZonePicker
+          options={timeZones}
+          value={zone}
+          detected={v.timeZone === null && zone !== null}
+          onChange={(timeZone) => {
+            setZoneCleared(timeZone === null);
+            patch({ timeZone });
+          }}
+        />
         <fieldset>
           <legend className={`${legendClass} mb-2`}>Hours you like to work (optional)</legend>
           <div className="flex flex-col gap-1.5">
