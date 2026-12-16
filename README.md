@@ -70,6 +70,9 @@ docker compose up -d postgres
 npm run demo                     # http://localhost:3001/demo
 ```
 
+If port 5432 is taken, add `POSTGRES_HOST_PORT=5433` to `.env` and use the same port in
+`DATABASE_URL`.
+
 `npm run demo` creates its own database (`skillgrid_demo`), fills it with a made-up
 campus and switches every external integration off. Pick an account on `/demo`:
 
@@ -91,7 +94,7 @@ does not exist in production builds, and the server refuses to start there if
 ```bash
 npm install                      # also runs prisma generate
 cp .env.example .env             # set AUTH_SECRET; DATABASE_URL matches docker compose
-docker compose up -d postgres    # add "redis" if you want it
+docker compose up -d postgres    # Redis is optional, see REDIS_URL in .env
 npm run db:deploy                # apply migrations
 npm run db:seed:catalog          # skill catalog only (safe to repeat, fine for production)
 npm run dev                      # web app on :3000

@@ -55,7 +55,7 @@ is valid), and the GitHub Actions workflow, because nothing was pushed.
 | BUG-10 | Fixed | Skill chips with a limit of five replace the text box; the server reports what it rejected | `app/ui/skill-picker/SkillChips.tsx`, `lib/teams.ts` | `integration/teams`, `e2e/journey` |
 | BUG-11 | Fixed | History is written when the score changes, with a reason. Changes within 10 minutes share a row, which disappears if they cancel out | `lib/skill-score.ts` | `integration/scores-history` |
 | BUG-12 | Fixed | One set of rating labels | `lib/skill-score-core.ts`, `lib/onboarding-options.ts` | `score-explain` |
-| BUG-13 | Fixed | One avatar, titles with entity names, branded 404 and error pages. The exact cause of the "BG" and "B" mismatch is an inference: two components built initials differently | `app/ui/Avatar.tsx`, `app/not-found.tsx`, `app/error.tsx` | `e2e/pages` (headings); avatar checked by eye |
+| BUG-13 | Fixed | One avatar, titles with entity names, branded 404 and error pages. The audit's "BG" against "B" avatar could not be reproduced, so its cause is unconfirmed | `app/ui/Avatar.tsx`, `app/not-found.tsx`, `app/error.tsx` | `e2e/pages` (headings); avatar checked by eye |
 
 ## Gaps
 
