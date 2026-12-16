@@ -1,0 +1,74 @@
+# Full local stack:  docker compose up --build
+# App on http://localhost:3000. Fill in .env first (see .env.example) for
+# Google sign-in; everything else has working defaults here.
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql://skillgrid:skillgrid@postgres:5432/skillgrid
+  REDIS_URL: redis://redis:6379
+  AUTH_URL: ${AUTH_URL:-http://localhost:3000}
+  AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env (openssl rand -base64 32)}
+  AUTH_TRUST_HOST: "true"
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: skillgrid
+      POSTGRES_PASSWORD: skillgrid
+      POSTGRES_DB: skillgrid
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["${POSTGRES_HOST_PORT:-5432}:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skillgrid"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports: ["${REDIS_HOST_PORT:-6379}:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
+
+  # One-shot: apply migrations and seed the skill catalog (idempotent).
+  migrate:
+    build: .
+    image: skillgrid:local
+    env_file: [{ path: .env, required: false }]
+    environment: *app-env
+    command: ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed"]
+    healthcheck: { disable: true }
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  app:
+    image: skillgrid:local
+    env_file: [{ path: .env, required: false }]
+    environment:
+      <<: *app-env
+      # The worker container drains the queue; inline draining is a serverless aid.
+      JOBS_INLINE_DRAIN: "off"
+    ports: ["${APP_HOST_PORT:-3000}:3000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  worker:
+    image: skillgrid:local
+    env_file: [{ path: .env, required: false }]
+    environment: *app-env
+    command: ["npm", "run", "worker"]
+    # The image's healthcheck probes HTTP; the worker serves none.
+    healthcheck: { disable: true }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    deploy:
+      replicas: 1 # safe to scale: jobs are claimed with FOR UPDATE SKIP LOCKED
+
+volumes:
+  pgdata:

@@ -1,0 +1,592 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "rhel-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// NextAuth-required models (shape mandated by @auth/prisma-adapter).
+// Do not rename fields/models here without updating the adapter config.
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  // Authorisation lives in the database, never in the session cookie or the
+  // client. ADMIN_EMAILS only bootstraps the first admins (lib/server/authz.ts).
+  role          UserRole  @default(USER)
+
+  accounts Account[]
+  sessions Session[]
+
+  profile         Profile?
+  evidenceRecords EvidenceRecord[]
+  skills          UserSkill[]
+  skillRequests   SkillRequest[]
+
+  skillScores       SkillScore[]
+  teamMemberships   TeamMember[]
+  teamInvites       TeamInvite[]
+  participations    Participation[]
+  feedbackGiven     PeerFeedback[]  @relation("FeedbackGiven")
+  feedbackReceived  PeerFeedback[]  @relation("FeedbackReceived")
+  hackathonsCreated Hackathon[]     @relation("HackathonCreatedBy")
+  teamsCreated      Team[]          @relation("TeamCreatedBy")
+
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+  auditLogs               AuditLog[]
+  scoreHistory            ScoreHistory[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ---------------------------------------------------------------------------
+// SkillGrid domain models (Phase 1 subset)
+// ---------------------------------------------------------------------------
+
+model Profile {
+  id             String  @id @default(cuid())
+  userId         String  @unique
+  githubUsername String?
+  bio            String?
+
+  onboardingCompletedAt DateTime?
+  comfortLevel          ComfortLevel?
+  interestTags          String[]      @default([])
+  availability          Availability?
+  projectLinks          String[]      @default([])
+
+  // DEPRECATED -- copied into user_skills by the open_skill_catalog
+  // migration and no longer read or written. Drop it once
+  // prisma/scripts/verify-skill-migration.ts has passed on production.
+  skillRatings Json @default("{}")
+
+  // Which RESUME EvidenceRecord.id is "current" (see app/(protected)/profile/resume) --
+  // a user can upload multiple resumes over time and switch back to an
+  // older one without re-uploading it. No formal relation constraint since
+  // EvidenceRecord rows aren't otherwise addressed individually by id.
+  activeResumeId String?
+
+  // Evidence-weighted score summary, recomputed with skill_scores (lib/skill-score-core.ts).
+  evidenceScore  Int       @default(0)
+  scoreUpdatedAt DateTime?
+
+  // The dashboard's one-time "getting started" guide (lib/guide-core.ts).
+  // guideEndedAt is set once, when the guide is finished or hidden, and
+  // never cleared. guideSeenSteps holds the steps acknowledged from the guide.
+  guideEndedAt   DateTime?
+  guideSeenSteps String[]  @default([])
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Discovery's default listing: onboarded profiles ordered by score.
+  @@index([onboardingCompletedAt, evidenceScore])
+  @@map("profiles")
+}
+
+enum ComfortLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum Availability {
+  WEEKDAYS
+  WEEKENDS
+  BOTH
+  FLEXIBLE
+}
+
+enum EvidenceSource {
+  GITHUB
+  RESUME
+  LINKEDIN
+  PEER_FEEDBACK
+}
+
+// payload is source-shaped JSON (see docs on EvidenceRecord.payload
+// for the GitHub evidence shape used in Phase 1).
+model EvidenceRecord {
+  id     String         @id @default(cuid())
+  userId String
+  source EvidenceSource
+  payload Json
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, source, createdAt])
+  @@map("evidence_records")
+}
+
+// ---------------------------------------------------------------------------
+// Open skill catalog (docs/superpowers/specs/2026-10-15-open-skill-catalog-design.md)
+// ---------------------------------------------------------------------------
+
+// One row per skill anyone can hold. `keys` holds skillKey() of the slug,
+// name and every alias (lib/skill-normalize.ts) so "ReactJS" and "react.js"
+// both find React with one indexed lookup.
+model Skill {
+  id          String        @id @default(cuid())
+  slug        String        @unique
+  name        String
+  aliases     String[]      @default([])
+  keys        String[]      @default([])
+  category    SkillCategory @default(OTHER)
+  origin      SkillOrigin   @default(CURATED)
+  // Resume matching is case-sensitive for names that are ordinary words.
+  strictMatch Boolean       @default(false)
+
+  users        UserSkill[]
+  scores       SkillScore[]
+  peerFeedback PeerFeedback[]
+
+  createdAt DateTime @default(now())
+
+  @@index([keys], type: Gin)
+  @@map("skills")
+}
+
+// A user's self-rated skill. Replaces the old Profile.skillRatings JSON.
+model UserSkill {
+  userId  String
+  skillId String
+  level   ComfortLevel
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill Skill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([userId, skillId])
+  @@index([skillId])
+  @@map("user_skills")
+}
+
+// A skill a user couldn't find in the catalog. Nothing enters the catalog
+// until an admin approves or merges it (app/admin/skill-requests).
+model SkillRequest {
+  id              String             @id @default(cuid())
+  userId          String
+  rawName         String
+  key             String
+  requestedLevel  ComfortLevel
+  note            String?
+  status          SkillRequestStatus @default(PENDING)
+  resolvedSkillId String?
+  reviewedAt      DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, key])
+  @@index([status, key])
+  @@map("skill_requests")
+}
+
+enum SkillCategory {
+  LANGUAGE
+  FRAMEWORK
+  LIBRARY
+  TOOL
+  PLATFORM
+  DATABASE
+  DESIGN
+  CONCEPT
+  OTHER
+}
+
+enum SkillOrigin {
+  CURATED
+  GITHUB
+  REQUESTED
+}
+
+enum SkillRequestStatus {
+  PENDING
+  APPROVED
+  MERGED
+  REJECTED
+}
+
+// ---------------------------------------------------------------------------
+// Scores, hackathons, teams, invites, participation and peer feedback
+// ---------------------------------------------------------------------------
+
+// Stored per-skill evidence score, recomputed whenever evidence or
+// self-ratings change so discovery is a plain indexed query.
+model SkillScore {
+  userId  String
+  skillId String
+  score   Int // 0-100, lib/skill-score-core.ts
+  // Backed by third-party evidence (GitHub or peer ratings), not only by
+  // claims. Denormalised from the evidence records at recompute time so
+  // ranking can tell verified from claimed skills in one indexed read.
+  verified Boolean @default(false)
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill Skill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, skillId])
+  @@index([skillId, score])
+  @@map("skill_scores")
+}
+
+model Hackathon {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  startsAt    DateTime
+  endsAt      DateTime
+  teamSizeMin Int      @default(2)
+  teamSizeMax Int      @default(4)
+  createdById String? // null for hackathons imported from a feed
+
+  // Imported hackathons (lib/hackathon-feeds.ts) carry their source and the
+  // source's own id, so a re-sync updates them instead of duplicating.
+  source     String? // "devfolio" | "unstop" | "devpost"; null when an admin created it
+  externalId String?
+  url        String?
+  location   String?
+  visibility HackathonVisibility @default(PUBLISHED)
+
+  createdBy      User?           @relation("HackathonCreatedBy", fields: [createdById], references: [id])
+  teams          Team[]
+  members        TeamMember[]
+  invites        TeamInvite[]
+  participations Participation[]
+  feedback       PeerFeedback[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([source, externalId])
+  // Listing / reminders: published hackathons by start and end time.
+  @@index([visibility, startsAt])
+  @@index([visibility, endsAt])
+  @@map("hackathons")
+}
+
+/// PENDING: imported, waiting for an admin to publish. HIDDEN: an admin
+/// dismissed it, and re-syncs leave it hidden. Only PUBLISHED is listed.
+enum HackathonVisibility {
+  PUBLISHED
+  PENDING
+  HIDDEN
+}
+
+model Team {
+  id          String   @id @default(cuid())
+  hackathonId String
+  name        String
+  description String?
+  lookingFor  String[] @default([]) // skill slugs
+  listed      Boolean  @default(false) // shown in "Find a team" while it has an open seat
+  createdById String
+
+  hackathon Hackathon      @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
+  createdBy User           @relation("TeamCreatedBy", fields: [createdById], references: [id])
+  members   TeamMember[]
+  invites   TeamInvite[]
+  feedback  PeerFeedback[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([hackathonId, name])
+  @@index([hackathonId, listed])
+  @@map("teams")
+}
+
+model TeamMember {
+  teamId      String
+  userId      String
+  hackathonId String // denormalised so one-team-per-hackathon is a DB constraint
+  role        TeamRole @default(MEMBER)
+
+  team      Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  hackathon Hackathon @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
+
+  joinedAt DateTime @default(now())
+
+  // Also enforced in SQL (migration 20261213000000_platform_backend):
+  // a partial unique index allows at most one LEAD per team.
+  @@id([teamId, userId])
+  @@unique([hackathonId, userId])
+  @@index([userId])
+  @@map("team_members")
+}
+
+// kind INVITE: the team asks userId to join. kind REQUEST: userId asks to join.
+model TeamInvite {
+  id          String       @id @default(cuid())
+  teamId      String
+  hackathonId String
+  userId      String // the person who would join
+  kind        InviteKind
+  status      InviteStatus @default(PENDING)
+  createdById String
+
+  team      Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  hackathon Hackathon @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime  @default(now())
+  respondedAt DateTime?
+  // Pending rows stop being answerable at this time; a job marks them EXPIRED.
+  // Null only for rows created before expiry existed.
+  expiresAt   DateTime?
+
+  // Also enforced in SQL: at most one PENDING row per (teamId, userId),
+  // whatever its kind, so duplicate invites/requests are impossible even
+  // if two requests race past the application check.
+  @@index([userId, status])
+  @@index([teamId, status])
+  @@index([hackathonId, userId, status])
+  @@index([status, expiresAt])
+  @@index([createdById, createdAt])
+  @@map("team_invites")
+}
+
+model Participation {
+  hackathonId    String
+  userId         String
+  lookingForTeam Boolean @default(true)
+
+  hackathon Hackathon @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([hackathonId, userId])
+  @@index([hackathonId, lookingForTeam])
+  @@map("participations")
+}
+
+model PeerFeedback {
+  id          String       @id @default(cuid())
+  hackathonId String
+  teamId      String
+  fromUserId  String
+  toUserId    String
+  skillId     String
+  level       ComfortLevel
+
+  hackathon Hackathon @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
+  team      Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  from      User      @relation("FeedbackGiven", fields: [fromUserId], references: [id], onDelete: Cascade)
+  to        User      @relation("FeedbackReceived", fields: [toUserId], references: [id], onDelete: Cascade)
+  skill     Skill     @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([hackathonId, fromUserId, toUserId, skillId])
+  @@index([toUserId])
+  @@map("peer_feedback")
+}
+
+enum TeamRole {
+  LEAD
+  MEMBER
+}
+
+enum InviteKind {
+  INVITE
+  REQUEST
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+  EXPIRED
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+// ---------------------------------------------------------------------------
+// Notifications, background jobs, audit log and score history
+// ---------------------------------------------------------------------------
+
+enum NotificationType {
+  TEAM_INVITE
+  JOIN_REQUEST
+  INVITE_ACCEPTED
+  INVITE_DECLINED
+  INVITE_EXPIRED
+  TEAM_MEMBER_JOINED
+  TEAM_MEMBER_LEFT
+  TEAM_MEMBER_REMOVED
+  TEAM_LEAD_CHANGED
+  HACKATHON_REMINDER
+  PEER_FEEDBACK_RECEIVED
+  SKILL_REQUEST_RESOLVED
+}
+
+/// In-app notification. Written only by the job worker (lib/notifications.ts),
+/// never inside the transaction that caused it: the transaction enqueues a
+/// job atomically (transactional outbox) and delivery happens afterwards.
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  body      String
+  link      String?
+  data      Json             @default("{}")
+  readAt    DateTime?
+  /// Makes delivery idempotent: a retried job cannot create a second copy.
+  dedupeKey String?          @unique
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt(sort: Desc), id])
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+/// Per-type opt-outs. A missing row means the default for that type.
+model NotificationPreference {
+  userId String
+  type   NotificationType
+  inApp  Boolean          @default(true)
+  email  Boolean          @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, type])
+  @@map("notification_preferences")
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  DEAD // exhausted maxAttempts: the dead-letter set, retried only by an admin
+  CANCELLED // superseded by a newer job with the same dedupeKey
+}
+
+/// Postgres-backed job queue (lib/jobs). Jobs are claimed with
+/// SELECT ... FOR UPDATE SKIP LOCKED so any number of workers can drain it
+/// without double-processing, and enqueued in the same transaction as the
+/// state change that caused them.
+model Job {
+  id          String    @id @default(cuid())
+  type        String
+  payload     Json      @default("{}")
+  status      JobStatus @default(PENDING)
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  runAt       DateTime  @default(now())
+  lockedAt    DateTime?
+  lockedBy    String?
+  lastError   String?
+  /// Coalesces work: at most one PENDING job per key (partial unique index in SQL).
+  dedupeKey   String?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  completedAt DateTime?
+
+  @@index([status, runAt])
+  @@index([type, status])
+  @@map("jobs")
+}
+
+/// Append-only record of security- and business-relevant actions.
+model AuditLog {
+  id         String  @id @default(cuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json    @default("{}")
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([createdAt, id])
+  @@map("audit_logs")
+}
+
+/// One row per change of a user's profile evidence score.
+model ScoreHistory {
+  id            String @id @default(cuid())
+  userId        String
+  evidenceScore Int
+  skillCount    Int
+  verifiedCount Int    @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@map("score_history")
+}

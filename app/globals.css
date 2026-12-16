@@ -1,0 +1,212 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------------
+ * SkillGrid theme -- three colours, one look.
+ *   60% forest green: the page ground and the top bar.
+ *   30% beige: the cards and panels that hold content.
+ *   10% electric purple (`accent`): only where we want the user to go.
+ *
+ * Tokens are context-scoped. :root holds the values for content sitting
+ * straight on the green ground; any beige surface redefines the same
+ * tokens for its subtree. So `text-ink`, `border-border`, `text-trust`
+ * etc. are always legible wherever they sit, and pages never need to
+ * know which ground they are on.
+ *
+ * `trust` = backed by evidence (forest green on beige). `warm` =
+ * self-reported, deliberately a neutral. Neither is ever purple.
+ * Contrast is checked by scripts/check-contrast.ts -- keep it in sync.
+ * ------------------------------------------------------------------- */
+:root {
+  --bg: #1c4531;
+  --nav: #12301f;
+  --surface: #f1e7d3;
+  --surface-alt: #e6dabf;
+
+  --accent: #7a22ff;
+  --accent-strong: #6312e0;
+  --on-accent: #ffffff;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+}
+
+/* On the green ground. */
+:root,
+.on-ground {
+  --ink: #f4ecdb;
+  --ink-muted: #b7c8b4;
+  --border: #2f5a44;
+  --border-strong: #4a745e;
+  --rule: rgba(244, 236, 219, 0.05);
+
+  --trust: #d6e4c6;
+  --trust-strong: #f4ecdb;
+  --on-trust: #173224;
+  --success: #d6e4c6;
+  --success-strong: #f4ecdb;
+  --warm: #b7c8b4;
+  --warm-strong: #f4ecdb;
+  --gold: #b7c8b4;
+  --gold-strong: #f4ecdb;
+  --danger: #ffa69b;
+
+  --cell-0: #2a5a42;
+  --cell-1: #4f7a5f;
+  --cell-2: #86a587;
+  --cell-3: #bccbab;
+  --cell-4: #f1e7d3;
+}
+
+/* On a beige surface. Matches any element whose own background is a
+ * surface colour (including `bg-surface/90` style variants), plus
+ * elements that turn beige on hover. */
+.on-surface,
+[class^="bg-surface"],
+[class*=" bg-surface"],
+[class*="hover:bg-surface"]:hover {
+  --ink: #173224;
+  --ink-muted: #536458;
+  --border: #d6c8aa;
+  --border-strong: #b9aa88;
+  --rule: rgba(23, 50, 36, 0.06);
+
+  --trust: #1f4d36;
+  --trust-strong: #173a29;
+  --on-trust: #f4ecdb;
+  --success: #1f4d36;
+  --success-strong: #173a29;
+  --warm: #536458;
+  --warm-strong: #173224;
+  --gold: #536458;
+  --gold-strong: #173224;
+  --danger: #b3261e;
+
+  --cell-0: #ddd0b2;
+  --cell-1: #b9c5a3;
+  --cell-2: #869f80;
+  --cell-3: #4f775c;
+  --cell-4: #1f4d36;
+}
+
+/* A green block nested inside a surface goes back to ground values.
+ * Listed after the surface rule so it wins at equal specificity. */
+.on-ground,
+[class^="bg-bg"],
+[class*=" bg-bg"],
+[class^="bg-nav"],
+[class*=" bg-nav"] {
+  --ink: #f4ecdb;
+  --ink-muted: #b7c8b4;
+  --border: #2f5a44;
+  --border-strong: #4a745e;
+  --rule: rgba(244, 236, 219, 0.05);
+
+  --trust: #d6e4c6;
+  --trust-strong: #f4ecdb;
+  --on-trust: #173224;
+  --success: #d6e4c6;
+  --success-strong: #f4ecdb;
+  --warm: #b7c8b4;
+  --warm-strong: #f4ecdb;
+  --gold: #b7c8b4;
+  --gold-strong: #f4ecdb;
+  --danger: #ffa69b;
+
+  --cell-0: #2a5a42;
+  --cell-1: #4f7a5f;
+  --cell-2: #86a587;
+  --cell-3: #bccbab;
+  --cell-4: #f1e7d3;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-alt: var(--surface-alt);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-trust: var(--trust);
+  --color-trust-strong: var(--trust-strong);
+  --color-warm: var(--warm);
+  --color-warm-strong: var(--warm-strong);
+  --color-success: var(--success);
+  --color-success-strong: var(--success-strong);
+  --color-danger: var(--danger);
+  --color-gold: var(--gold);
+  --color-gold-strong: var(--gold-strong);
+  --color-on-trust: var(--on-trust);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-on-accent: var(--on-accent);
+  --color-nav: var(--nav);
+  --color-cell-0: var(--cell-0);
+  --color-cell-1: var(--cell-1);
+  --color-cell-2: var(--cell-2);
+  --color-cell-3: var(--cell-3);
+  --color-cell-4: var(--cell-4);
+  --font-display: var(--font-bricolage);
+  --font-sans: var(--font-schibsted);
+  --font-mono: var(--font-jetbrains);
+  --radius-theme-sm: var(--radius-sm);
+  --radius-theme-md: var(--radius-md);
+  --radius-theme-lg: var(--radius-lg);
+}
+
+/* Text colour follows the context. In the base layer so that any text
+ * utility on the same element (text-ink-muted, text-danger...) still wins. */
+@layer base {
+  .on-surface,
+  [class^="bg-surface"],
+  [class*=" bg-surface"],
+  .on-ground,
+  [class^="bg-bg"],
+  [class*=" bg-bg"],
+  [class^="bg-nav"],
+  [class*=" bg-nav"] {
+    color: var(--ink);
+  }
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-schibsted), ui-sans-serif, system-ui, sans-serif;
+}
+
+.font-display {
+  font-family: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  font-optical-sizing: auto;
+}
+
+/* Faint graph-paper ruling for page grounds -- one 24px square per cell
+ * of the evidence grid, so the backdrop and the signature share a unit. */
+.bg-graph {
+  background-image:
+    linear-gradient(var(--rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--trust) 25%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--trust);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
