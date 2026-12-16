@@ -21,6 +21,8 @@
     "demo": "tsx scripts/demo.ts",
     "bench:seed": "tsx scripts/seed-bench.ts",
     "bench": "tsx scripts/bench.ts",
+    "test:e2e": "playwright test",
+    "test:coverage": "vitest run --coverage",
     "test:all": "vitest run && vitest run -c vitest.integration.config.mts",
     "openapi": "tsx scripts/openapi.ts"
   },
@@ -39,6 +41,7 @@
     "zod-to-json-schema": "^3.25.2"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.66.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
