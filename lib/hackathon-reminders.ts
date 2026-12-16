@@ -32,7 +32,9 @@ export async function sendHackathonReminders(now = new Date()): Promise<{ hackat
           userId,
           type: "HACKATHON_REMINDER",
           title: `${h.name} starts soon`,
-          body: `${h.name} starts on ${h.startsAt.toUTCString()}.`,
+          // Shown in the reader's time zone (lib/local-time.ts).
+          body: `${h.name} starts on ${h.startsAt.toISOString()}.`,
+          data: { hackathon: h.slug, startsAt: h.startsAt.toISOString() },
           link: `/hackathons/${h.slug}`,
           dedupeKey: `reminder:${h.id}:${userId}`,
         });

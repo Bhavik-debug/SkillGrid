@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { LocalTime } from "@/app/ui/LocalTime";
 import { Empty, Eyebrow, SecondaryButton, SectionCard } from "@/app/ui/primitives";
 import { emailConfigured } from "@/lib/email";
+import { splitTimes } from "@/lib/local-time";
 import { getPreferences, listNotifications } from "@/lib/notifications";
+import { prisma } from "@/lib/prisma";
 import { pageUser } from "@/lib/server/page";
 
 import { markReadAction } from "./actions";
 import { PreferencesForm } from "./PreferencesForm";
 
 export const metadata: Metadata = { title: "Notifications" };
-
-const timeFmt = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
 
 export default async function NotificationsPage({ searchParams }: PageProps<"/notifications">) {
   const { id: userId } = await pageUser();
@@ -25,7 +26,11 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/no
   } catch {
     page = await listNotifications(userId, { limit: 20, unreadOnly }); // tampered cursor: start over
   }
-  const prefs = await getPreferences(userId);
+  const [prefs, profile] = await Promise.all([
+    getPreferences(userId),
+    prisma.profile.findUnique({ where: { userId }, select: { timeZone: true } }),
+  ]);
+  const timeZone = profile?.timeZone ?? null;
   const hasUnread = page.items.some((n) => !n.readAt);
 
   return (
@@ -70,8 +75,8 @@ export default async function NotificationsPage({ searchParams }: PageProps<"/no
                     )}
                     {!n.readAt && <span className="sr-only"> (unread)</span>}
                   </p>
-                  {n.body && <p className="mt-0.5 text-xs text-ink-muted">{n.body}</p>}
-                  <p className="mt-1 font-mono text-[11px] text-ink-muted">{timeFmt.format(n.createdAt)}</p>
+                  {n.body && <p className="mt-0.5 text-xs text-ink-muted">{splitTimes(n.body).map((part, i) => (typeof part === "string" ? part : <LocalTime key={i} iso={part.toISOString()} timeZone={timeZone} />))}</p>}
+                  <p className="mt-1 font-mono text-[11px] text-ink-muted"><LocalTime iso={n.createdAt.toISOString()} timeZone={timeZone} /></p>
                 </div>
                 {!n.readAt && (
                   <form action={markReadAction}>
