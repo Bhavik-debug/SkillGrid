@@ -11,6 +11,7 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     exclude: ["tests/integration/**", "node_modules/**"],
     environment: "node",
-    env: { LOG_LEVEL: process.env.LOG_LEVEL ?? "silent" },
+    // No database here. Without a value, Prisma would quietly use the one in .env.
+    env: { LOG_LEVEL: process.env.LOG_LEVEL ?? "silent", DATABASE_URL: "postgresql://none:none@unit-tests-have-no-database.invalid/none" },
   },
 });
