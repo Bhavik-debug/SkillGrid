@@ -375,7 +375,7 @@ export async function removeMember(actorId: string, teamId: string, targetId: st
  * The one-team-per-hackathon unique index is enforced with ON CONFLICT DO NOTHING: a thrown P2002
  * would abort the caller's whole Postgres transaction, so a conflict is reported as a RuleResult.
  */
-export async function acceptInTransaction(tx: Tx, inviteId: string, actorMayRespond: boolean): Promise<RuleResult> {
+export async function acceptInTransaction(tx: Tx, inviteId: string, actorMayRespond: boolean, actorId: string | null = null): Promise<RuleResult> {
   const first = await tx.teamInvite.findUnique({ where: { id: inviteId }, select: { teamId: true } });
   if (!first) return fail("That invite no longer exists.");
   const team = await lockTeam(tx, first.teamId);
@@ -430,7 +430,7 @@ export async function acceptInTransaction(tx: Tx, inviteId: string, actorMayResp
   });
 
   await audit(tx, {
-    actorId: null,
+    actorId,
     action: invite.kind === "INVITE" ? "invite.accepted" : "request.accepted",
     entityType: "invite",
     entityId: inviteId,
@@ -748,7 +748,7 @@ export async function acceptInvite(actorId: string, inviteId: string): Promise<R
     if (!invite) return fail(NO_INVITE);
     if (!(await lockTeam(tx, invite.teamId))) return fail(NO_TEAM);
     const actorMayRespond = await mayRespond(tx, invite, actorId);
-    return acceptInTransaction(tx, inviteId, actorMayRespond);
+    return acceptInTransaction(tx, inviteId, actorMayRespond, actorId);
   }).then(afterWrite);
 }
 
