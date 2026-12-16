@@ -7,11 +7,11 @@ import { HackathonBrowser, type HackathonCard } from "./HackathonBrowser";
 import { PHASE_LABEL, formatIst, originLine } from "./format";
 
 export const metadata: Metadata = {
-  title: "SkillGrid – Hackathons",
+  title: "Hackathons",
 };
 
-export default async function HackathonsPage() {
-  const hackathons = await listHackathons();
+export default async function HackathonsPage({ searchParams }: PageProps<"/hackathons">) {
+  const [hackathons, { q }] = await Promise.all([listHackathons(), searchParams]);
   // Format on the server (IST dates, feed labels) and hand the client plain strings.
   const cards: HackathonCard[] = hackathons.map((h) => ({
     id: h.id,
@@ -34,7 +34,7 @@ export default async function HackathonsPage() {
         </p>
       </header>
 
-      <HackathonBrowser hackathons={cards} />
+      <HackathonBrowser hackathons={cards} initialQuery={typeof q === "string" ? q.slice(0, 100) : ""} />
     </main>
   );
 }

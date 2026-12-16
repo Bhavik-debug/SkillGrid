@@ -7,6 +7,7 @@ import { Empty } from "@/app/ui/primitives";
 import { findOpenTeams } from "@/lib/discovery";
 import { joinState, parseTeamFilters } from "@/lib/discovery-core";
 import { prisma } from "@/lib/prisma";
+import { findSkillNames } from "@/lib/skill-catalog";
 import { joinStateForUser } from "@/lib/teams";
 import { TeamCard } from "../MatchCards";
 import { PageHeader } from "../PageHeader";
@@ -14,7 +15,7 @@ import { RequestJoinButton } from "../RequestJoinButton";
 import { Filters } from "./Filters";
 
 export const metadata: Metadata = {
-  title: "SkillGrid – Find a Team",
+  title: "Find a Team",
 };
 
 export default async function TeamsPage({
@@ -27,7 +28,7 @@ export default async function TeamsPage({
   const viewerId = session.user!.id!;
   const filters = parseTeamFilters(await searchParams);
 
-  const [{ items, hasMore }, hackathons, viewerState] = await Promise.all([
+  const [{ items, hasMore }, hackathons, viewerState, skillNames] = await Promise.all([
     findOpenTeams(viewerId, filters),
     prisma.hackathon.findMany({
       where: { endsAt: { gt: new Date() }, visibility: "PUBLISHED" },
@@ -35,8 +36,10 @@ export default async function TeamsPage({
       select: { slug: true, name: true },
     }),
     joinStateForUser(viewerId),
+    findSkillNames(filters.skill ? [filters.skill] : []),
   ]);
 
+  const skillName = filters.skill && skillNames.get(filters.skill);
   const next = new URLSearchParams();
   if (filters.hackathon) next.set("hackathon", filters.hackathon);
   if (filters.skill) next.set("skill", filters.skill);
@@ -50,7 +53,11 @@ export default async function TeamsPage({
         description="Teams with an open slot for a hackathon that has not ended, and the skills they still need."
       />
 
-      <Filters filters={filters} hackathons={hackathons} />
+      <Filters
+        key={next.toString()}
+        filters={filters}
+        skill={filters.skill && skillName ? { slug: filters.skill, name: skillName } : null}
+        hackathons={hackathons} />
 
       {items.length === 0 ? (
         <Empty message="No open teams match these filters yet." />

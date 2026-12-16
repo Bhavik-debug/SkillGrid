@@ -8,9 +8,10 @@ import { findSkillNames } from "@/lib/skill-catalog";
 import { hackathonsWithoutTeam, listMyTeams } from "@/lib/teams";
 
 import { CreateTeamForm, MyTeamCard } from "./TeamForms";
+import { needsForView } from "./needs";
 
 export const metadata: Metadata = {
-  title: "SkillGrid – My Teams",
+  title: "My Teams",
 };
 
 // Every team the viewer is in, across hackathons, with their teammates.
@@ -28,7 +29,7 @@ export default async function MyTeamsPage() {
     <MyTeamCard
       showHackathon
       hackathon={t.hackathon}
-      team={{ ...t, lookingFor: t.lookingFor.flatMap((s) => skillNames.get(s) ?? []) }}
+      team={{ ...t, needs: needsForView(t, skillNames) }}
     />
   );
 

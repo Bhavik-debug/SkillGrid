@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { Avatar } from "@/app/ui/Avatar";
 import { EvidenceStrip, type CellLevel } from "@/app/ui/EvidenceGrid";
 import { Eyebrow, Pill } from "@/app/ui/primitives";
@@ -29,9 +31,14 @@ export function TeammateCard({
       <div className="flex items-start gap-3">
         <Avatar name={teammate.name} image={teammate.image} size="h-10 w-10 text-xs" />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-semibold text-ink">{teammate.name}</h2>
+          <h2 className="truncate text-sm font-semibold text-ink">
+            <Link href={`/developers/${teammate.userId}`} className="hover:text-trust hover:underline">
+              {teammate.name}
+            </Link>
+          </h2>
           <p className="truncate text-xs text-ink-muted">{teammate.headline}</p>
         </div>
+        {teammate.isDemo && <Pill tone="warm">Demo</Pill>}
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -49,6 +56,11 @@ export function TeammateCard({
           levels={strengthLevels(teammate.evidenceScore)}
           label={`Evidence on file: ${teammate.evidenceScore} out of 100`}
         />
+        <p className="text-xs text-ink-muted">
+          {teammate.verifiedSkills === 0
+            ? "No verified skills yet"
+            : `${teammate.verifiedSkills} verified ${teammate.verifiedSkills === 1 ? "skill" : "skills"}`}
+        </p>
         {action}
       </div>
     </article>

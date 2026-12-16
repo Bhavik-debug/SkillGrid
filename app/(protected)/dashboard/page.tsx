@@ -15,7 +15,7 @@ import { HomeBase } from "./HomeBase";
 import { getSkillGrid } from "./grid-data";
 
 export const metadata: Metadata = {
-  title: "SkillGrid – Dashboard",
+  title: "Dashboard",
 };
 
 function countLabel(count: number, hasMore: boolean, one: string, many: string) {
@@ -40,14 +40,14 @@ function doneNotes(facts: GuideFacts): Partial<Record<GuideStepId, string>> {
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ github?: string; guide?: string }>;
+  searchParams: Promise<{ github?: string; reason?: string; guide?: string }>;
 }) {
   // The (protected) layout redirects signed-out and un-onboarded users,
   // but pages render alongside layouts, so don't assume it ran first.
   const session = await auth();
   const userId = session?.user?.id;
   if (!userId) redirect("/");
-  const { github: githubStatus, guide: guideParam } = await searchParams;
+  const { github: githubStatus, reason: githubReason, guide: guideParam } = await searchParams;
 
   const profile = await prisma.profile.findUnique({ where: { userId } });
   if (!profile) redirect("/onboarding");
@@ -101,7 +101,7 @@ export default async function DashboardPage({
 
   return (
     <main className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-4 py-8 sm:px-6 sm:py-10">
-      <GithubConnectionBanner status={githubStatus} />
+      <GithubConnectionBanner status={githubStatus} reason={githubReason} />
       {body}
     </main>
   );

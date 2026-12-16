@@ -5,6 +5,7 @@ import { useActionState } from "react";
 
 import { Avatar } from "@/app/ui/Avatar";
 import { EvidenceStrip } from "@/app/ui/EvidenceGrid";
+import { SkillChips, PRIORITY_LABELS, type ChosenSkill } from "@/app/ui/skill-picker/SkillChips";
 import { Eyebrow, Pill, PrimaryButton, SecondaryButton, SectionCard } from "@/app/ui/primitives";
 import type { HackathonPhase } from "@/lib/team-rules";
 import type { TeamMemberView } from "@/lib/teams";
@@ -26,7 +27,7 @@ export type TeamCardTeam = {
   name: string;
   role: "LEAD" | "MEMBER";
   description: string | null;
-  lookingFor: string[]; // display names
+  needs: ChosenSkill[];
   listed: boolean;
   members: TeamMemberView[];
   pendingRequests: number;
@@ -53,23 +54,21 @@ export function Hidden({ values }: { values: Record<string, string> }) {
   );
 }
 
-function LookingForFields({ description, lookingFor }: { description: string | null; lookingFor: string[] }) {
+function LookingForFields({ description, needs }: { description: string | null; needs: ChosenSkill[] }) {
   return (
     <>
       <label className="flex flex-col gap-1 text-xs font-medium text-ink">
         What you&apos;re building (optional)
         <textarea name="description" maxLength={500} rows={3} defaultValue={description ?? ""} className={inputClass} />
       </label>
-      <label className="flex flex-col gap-1 text-xs font-medium text-ink">
-        Skills you&apos;re looking for (comma-separated, up to 5)
-        <input
-          name="lookingFor"
-          placeholder="React, Python, Figma"
-          defaultValue={lookingFor.join(", ")}
-          className={inputClass}
-        />
-        <span className="font-normal text-ink-muted">Skills that aren&apos;t in the catalog are left out.</span>
-      </label>
+      <SkillChips
+        name="lookingFor"
+        value="needs"
+        label="Skills you're looking for"
+        hint="Up to five. Must-haves count most when we suggest teammates."
+        max={5}
+        initial={needs}
+      />
     </>
   );
 }
@@ -85,12 +84,12 @@ function listingNote(listed: boolean, openSeats: number): string {
 function ListingControls({ team, slug, openSeats }: { team: TeamCardTeam; slug: string; openSeats: number }) {
   const [state, save, saving] = useActionState<TeamActionState, FormData>(setTeamListingAction, null);
   const [unlistState, unlist, unlisting] = useActionState<TeamActionState, FormData>(setTeamListingAction, null);
-  const keep = { teamId: team.id, slug, description: team.description ?? "", lookingFor: team.lookingFor.join(",") };
+  const keep = { teamId: team.id, slug, description: team.description ?? "", lookingFor: JSON.stringify(team.needs.map((n) => ({ slug: n.slug, priority: n.priority ?? 2 }))) };
 
   const form = (
     <form action={save} className="flex flex-col gap-3">
       <Hidden values={{ teamId: team.id, slug, listed: "on" }} />
-      <LookingForFields description={team.description} lookingFor={team.lookingFor} />
+      <LookingForFields description={team.description} needs={team.needs} />
       <PrimaryButton type="submit" disabled={saving} className="w-fit">
         {saving ? "Saving…" : team.listed ? "Save listing" : "List team"}
       </PrimaryButton>
@@ -170,11 +169,14 @@ export function MyTeamCard({
           {team.description && <p className="mt-1 text-sm text-ink-muted">{team.description}</p>}
         </div>
 
-        {team.lookingFor.length > 0 && (
+        {team.needs.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs text-ink-muted">Looking for</span>
-            {team.lookingFor.map((name) => (
-              <Pill key={name}>{name}</Pill>
+            {team.needs.map((n) => (
+              <Pill key={n.slug} tone={n.priority === 3 ? "trust" : "neutral"}>
+                {n.name}
+                {n.priority && n.priority !== 2 ? ` · ${PRIORITY_LABELS[n.priority].toLowerCase()}` : ""}
+              </Pill>
             ))}
           </div>
         )}
@@ -191,7 +193,9 @@ export function MyTeamCard({
             {team.members.map((m) => (
               <li key={m.userId} className="flex items-center gap-3">
                 <Avatar name={m.name} image={m.image} size="h-8 w-8 text-xs" />
-                <span className="text-sm text-ink">{m.name}</span>
+                <Link href={`/developers/${m.userId}`} className="text-sm text-ink hover:text-trust hover:underline">
+                  {m.name}
+                </Link>
                 {m.role === "LEAD" && <Pill tone="trust">Lead</Pill>}
               </li>
             ))}
@@ -287,11 +291,11 @@ export function CreateTeamForm({
         )}
         <label className="flex flex-col gap-1 text-xs font-medium text-ink">
           Team name
-          <input name="name" required minLength={2} maxLength={60} className={inputClass} />
+          <input name="name" required minLength={2} maxLength={60} defaultValue={state?.values?.name} className={inputClass} />
         </label>
-        <LookingForFields description={null} lookingFor={[]} />
+        <LookingForFields description={state?.values?.description ?? null} needs={[]} />
         <label className="flex items-start gap-2 text-sm text-ink">
-          <input type="checkbox" name="listed" defaultChecked className="mt-1 accent-[var(--trust)]" />
+          <input type="checkbox" name="listed" defaultChecked={state?.values?.listed ?? true} className="mt-1 accent-[var(--trust)]" />
           <span>
             List it in Find a team now
             <span className="block text-xs text-ink-muted">
