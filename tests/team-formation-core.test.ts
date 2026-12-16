@@ -4,10 +4,13 @@ import {
   availabilityOverlap,
   coverageOf,
   normaliseRequirements,
+  optimalTeam,
+  personCoverage,
   planTeam,
   rankCandidates,
   skillCoverage,
   weightedCoverage,
+  whyNotPicked,
   type Candidate,
   type Requirement,
 } from "@/lib/team-formation-core";
@@ -153,5 +156,87 @@ describe("planTeam (greedy weighted max-coverage)", () => {
       2,
     );
     expect(plan.picks.map((p) => p.userId)).toEqual(["a-strong", "b-strong"]);
+  });
+});
+
+describe("self-only claims", () => {
+  it("count for half unless the caller asks for full credit", () => {
+    const claim = { slug: "react", score: 60, verified: false, selfOnly: true };
+    expect(personCoverage(claim)).toBe(0.5);
+    expect(personCoverage(claim, { fullSelfCredit: true })).toBe(1);
+    expect(personCoverage({ ...claim, selfOnly: false })).toBe(1);
+    expect(personCoverage({ ...claim, selfOnly: false }, { target: 100 })).toBe(0.6);
+  });
+  it("ranks evidence above an equal claim", () => {
+    const claimer = cand("a", [["react", 50]]);
+    claimer.skills = [{ ...claimer.skills[0], selfOnly: true }];
+    const ranked = rankCandidates({ requirements: [req("react")], members: [] }, [claimer, cand("b", [["react", 50]])]);
+    expect(ranked.map((r) => r.userId)).toEqual(["b", "a"]);
+    expect(ranked[1].reasons.join(" ")).toContain("counts for half");
+  });
+});
+
+describe("optimalTeam", () => {
+  const ctx = { requirements: [req("a", 1), req("b", 1), req("c", 1), req("d", 1)], members: [] };
+
+  it("beats greedy on the textbook trap", () => {
+    // Greedy takes the generalist first and then can't complete the set with one seat.
+    const pool = [cand("gen", [["a", 60], ["b", 40], ["c", 60]]), cand("left", [["a", 60], ["b", 60]]), cand("right", [["c", 60], ["d", 60]])];
+    const greedy = planTeam(ctx, pool, 2);
+    const best = optimalTeam(ctx, pool, 2)!;
+    expect(greedy.picks[0].userId).toBe("gen");
+    expect(best.coverage).toBe(100);
+    expect(best.picks.map((p) => p.userId).sort()).toEqual(["left", "right"]);
+    expect(greedy.coverageAfter).toBeLessThan(best.coverage);
+  });
+
+  it("matches brute force and is never below greedy, on random pools", () => {
+    let seed = 42;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let round = 0; round < 60; round++) {
+      const pool = Array.from({ length: 9 }, (_, i) =>
+        cand(`u${i}`, ctx.requirements.filter(() => rnd() < 0.5).map((r): [string, number] => [r.slug, Math.round(rnd() * 80)])),
+      );
+      const slots = 1 + (round % 3);
+      const combos = (from: number, left: number): Candidate[][] =>
+        left === 0 ? [[]] : [[], ...pool.slice(from).flatMap((p, i) => combos(from + i + 1, left - 1).map((c) => [p, ...c]))];
+      const brute = Math.max(...combos(0, slots).map((c) => Math.round(100 * weightedCoverage(ctx.requirements, coverageOf(ctx.requirements, c)))));
+      const best = optimalTeam(ctx, pool, slots)!;
+      expect(best.coverage).toBe(brute);
+      expect(best.picks.length).toBeLessThanOrEqual(slots);
+      expect(best.coverage).toBeGreaterThanOrEqual(planTeam(ctx, pool, slots).coverageAfter);
+    }
+  });
+
+  it("gives up honestly on more seats than it can search, and handles none", () => {
+    expect(optimalTeam(ctx, [cand("x", [["a", 60]])], 4)).toBeNull();
+    expect(optimalTeam(ctx, [cand("x", [["a", 60]])], 0)).toEqual({ picks: [], coverage: 0 });
+  });
+
+  it("searches 2,000 candidates for 3 seats quickly", () => {
+    let seed = 7;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const pool = Array.from({ length: 2000 }, (_, i) => cand(`u${i}`, ctx.requirements.map((r): [string, number] => [r.slug, Math.round(rnd() * 59)])));
+    const t = performance.now();
+    optimalTeam(ctx, pool, 3);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
+});
+
+describe("whyNotPicked", () => {
+  const ctx = { requirements: [req("a"), req("b")], members: [] };
+  const strong = cand("strong", [["a", 60]]);
+  const same = cand("weak", [["a", 50]]);
+  const other = cand("other", [["b", 20]]);
+  const why = (c: Candidate, slots: number) => {
+    const pool = [strong, same, other];
+    const rec = rankCandidates(ctx, pool).find((r) => r.userId === c.userId)!;
+    return whyNotPicked(rec, c, ctx, planTeam(ctx, pool, slots), slots);
+  };
+  it("explains each case, and nothing for the picks", () => {
+    expect(why(strong, 1)).toBeNull();
+    expect(why(same, 1)).toBe("The picks already cover A.");
+    expect(why(other, 1)).toMatch(/Would add \d+ more points of coverage/);
+    expect(why(strong, 0)).toBe("Your team has no open seat.");
   });
 });

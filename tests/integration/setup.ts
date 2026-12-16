@@ -1,3 +1,7 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { vi } from "vitest";
 
 // Safety guard: these tests TRUNCATE tables, so refuse to run unless the
@@ -16,6 +20,7 @@ if (!dbName.toLowerCase().includes("test")) {
 }
 
 process.env.ADMIN_EMAILS = "admin@thapar.edu";
+process.env.RESUME_STORAGE_DIR = mkdtempSync(join(tmpdir(), "skillgrid-test-resumes-"));
 
 // Current mocked session, set through signInAs() in helpers.ts.
 type TestSession = { user: { id: string; email: string } } | null;
@@ -32,6 +37,9 @@ vi.mock("next/navigation", () => ({
   },
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
+  },
+  unstable_rethrow: (e: unknown) => {
+    if (e instanceof Error && e.message.startsWith("NEXT_")) throw e;
   },
 }));
 

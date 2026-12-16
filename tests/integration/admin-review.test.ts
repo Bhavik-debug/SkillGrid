@@ -27,7 +27,7 @@ describe("admin skill review", () => {
   it("refuses a non-admin", async () => {
     signInAs(await createUser());
     const res = await approveAction(null, approvalForm("zigzaglang", "zigzag-lang"));
-    expect(res).toEqual({ ok: false, message: "Not allowed." });
+    expect(res).toEqual({ ok: false, message: "You don't have permission to do that." });
     expect(await prisma.skill.count({ where: { slug: "zigzag-lang" } })).toBe(0);
   });
 

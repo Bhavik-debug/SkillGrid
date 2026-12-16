@@ -9,7 +9,12 @@ describe("verificationStatus", () => {
     expect(verificationStatus(ev({ self: 4 }))).toBe("claimed");
     expect(verificationStatus(ev({ self: 4, resume: true }))).toBe("supported");
     expect(verificationStatus(ev({ github: 2 }))).toBe("verified");
-    expect(verificationStatus(ev({ peers: 3 }))).toBe("verified");
+  });
+
+  it("needs two teammates: one can't verify a skill alone", () => {
+    expect(verificationStatus(ev({ peers: 4, peerRaters: 1 }))).toBe("supported");
+    expect(verificationStatus(ev({ peers: 3 }))).toBe("supported"); // evidence from before raters were counted
+    expect(verificationStatus(ev({ peers: 2, peerRaters: 2 }))).toBe("verified");
   });
 });
 

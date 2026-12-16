@@ -129,7 +129,7 @@ describe("inviteToTeamAction", () => {
     });
     expect(await inviteToTeamAction(teamId, "no-such-user")).toMatchObject({ ok: false });
     signInAs(null);
-    expect(await inviteToTeamAction(teamId, (await user()).id)).toEqual({ ok: false, error: "Please sign in again." });
+    expect(await inviteToTeamAction(teamId, (await user()).id)).toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
     expect(await prisma.teamInvite.count()).toBe(0);
   });
 

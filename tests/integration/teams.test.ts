@@ -155,11 +155,12 @@ describe("team listing", () => {
       description: "  An app for study groups ",
       lookingFor: ["Python", "nope-not-a-skill"],
     });
-    expect(res).toEqual({ ok: true });
+    // The unknown skill is dropped and reported, not silently lost.
+    expect(res).toMatchObject({ ok: true, rejected: [{ text: "nope-not-a-skill" }] });
     const team = await prisma.team.findUniqueOrThrow({ where: { id: teamId } });
     expect(team).toMatchObject({ listed: true, description: "An app for study groups", lookingFor: ["python"] });
 
-    expect(await setTeamListing(lead.id, teamId, { listed: false, lookingFor: [] })).toEqual({ ok: true });
+    expect(await setTeamListing(lead.id, teamId, { listed: false, lookingFor: [] })).toMatchObject({ ok: true });
     expect((await prisma.team.findUniqueOrThrow({ where: { id: teamId } })).listed).toBe(false);
   });
 
