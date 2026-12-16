@@ -2327,6 +2327,7 @@
                   },
                   "lookingFor": {
                     "default": [],
+                    "description": "Skills the team needs, as slugs or { slug, priority }. The first 5 known skills are kept. Anything over that limit or not in the catalog doesn't fail the request: it is listed in `rejected` with the reason.",
                     "maxItems": 20,
                     "type": "array",
                     "items": {

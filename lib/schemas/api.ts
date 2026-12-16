@@ -8,7 +8,7 @@ import { TEAMMATE_SORTS } from "@/lib/discovery-core";
 import { MAX_IDEA_LENGTH, MIN_IDEA_LENGTH } from "@/lib/idea-breakdown-core";
 import { NOTIFICATION_TYPES } from "@/lib/notifications-core";
 import { AVAILABILITY_OPTIONS, INTEREST_TAGS } from "@/lib/onboarding-options";
-import { teamNeed } from "@/lib/schemas/domain";
+import { MAX_LOOKING_FOR, teamNeed } from "@/lib/schemas/domain";
 import { cursor, id, limit, listOf, page, slug, weightedSkill } from "@/lib/server/schemas";
 import { SKILL_CATEGORIES } from "@/lib/skill-catalog-core";
 
@@ -50,7 +50,14 @@ export const createTeamBody = z.object({
   name: z.string().trim().min(2).max(60),
   description: z.string().max(500).optional(),
   // A slug, or { slug, priority } with 3 = must have, 2 = important, 1 = nice to have.
-  lookingFor: z.array(z.union([slug, teamNeed])).max(20).default([]),
+  lookingFor: z
+    .array(z.union([slug, teamNeed]))
+    .max(20)
+    .default([])
+    .describe(
+      `Skills the team needs, as slugs or { slug, priority }. The first ${MAX_LOOKING_FOR} known skills are kept. ` +
+        "Anything over that limit or not in the catalog doesn't fail the request: it is listed in `rejected` with the reason.",
+    ),
   listed: z.boolean().default(false),
 });
 

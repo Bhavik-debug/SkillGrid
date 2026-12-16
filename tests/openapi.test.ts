@@ -4,6 +4,7 @@ import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { openApiDocument } from "@/lib/openapi";
+import { MAX_LOOKING_FOR } from "@/lib/schemas/domain";
 
 const ROOT = join(__dirname, "..", "app", "api", "v1");
 
@@ -35,6 +36,14 @@ describe("OpenAPI document", () => {
     expect(developers.parameters.find((p) => p.name === "sort")!.schema.enum).toEqual(["score", "verified", "active"]);
     const feedback = JSON.stringify(openApiDocument.paths["/feedback"].post);
     expect(feedback).toContain('"maximum":5');
+  });
+
+  it("says what happens to skills over a team's limit", () => {
+    const body = openApiDocument.paths["/teams"].post as { requestBody: { content: { "application/json": { schema: { properties: Record<string, { maxItems: number; description: string }> } } } } };
+    const { maxItems, description } = body.requestBody.content["application/json"].schema.properties.lookingFor;
+    expect(maxItems).toBe(20);
+    expect(description).toContain(`first ${MAX_LOOKING_FOR} known skills`);
+    expect(description).toContain("rejected");
   });
 
   it("matches the committed docs/openapi.json (run `npm run openapi` after changing the API)", () => {
