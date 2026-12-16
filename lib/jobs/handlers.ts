@@ -53,7 +53,7 @@ export const HANDLERS: Record<string, JobHandler> = {
   },
 
   "score.recompute": async (payload) => {
-    const p = parse(userPayload.extend({ reason: z.nativeEnum(ScoreReason).optional() }), payload);
+    const p = parse(userPayload.extend({ reason: z.enum(ScoreReason).optional() }), payload);
     const { recomputeUserScores } = await import("@/lib/skill-score");
     return recomputeUserScores(p.userId, p.reason);
   },

@@ -267,10 +267,10 @@
             "in": "query",
             "required": false,
             "schema": {
+              "default": 20,
               "type": "integer",
               "minimum": 1,
-              "maximum": 50,
-              "default": 20
+              "maximum": 50
             }
           }
         ],
@@ -350,6 +350,7 @@
             "in": "query",
             "required": false,
             "schema": {
+              "default": "open",
               "type": "string",
               "enum": [
                 "open",
@@ -357,8 +358,7 @@
                 "running",
                 "ended",
                 "all"
-              ],
-              "default": "open"
+              ]
             }
           },
           {
@@ -388,10 +388,10 @@
             "in": "query",
             "required": false,
             "schema": {
+              "default": 20,
               "type": "integer",
               "minimum": 1,
-              "maximum": 50,
-              "default": 20
+              "maximum": 50
             }
           }
         ],
@@ -566,10 +566,10 @@
             "in": "query",
             "required": false,
             "schema": {
+              "default": 0,
               "type": "integer",
               "minimum": 0,
-              "maximum": 100,
-              "default": 0
+              "maximum": 100
             }
           },
           {
@@ -627,13 +627,13 @@
             "in": "query",
             "required": false,
             "schema": {
+              "default": "score",
               "type": "string",
               "enum": [
                 "score",
                 "verified",
                 "active"
-              ],
-              "default": "score"
+              ]
             }
           },
           {
@@ -651,10 +651,10 @@
             "in": "query",
             "required": false,
             "schema": {
+              "default": 12,
               "type": "integer",
               "minimum": 1,
-              "maximum": 50,
-              "default": 12
+              "maximum": 50
             }
           },
           {
@@ -663,10 +663,10 @@
             "required": false,
             "description": "Deprecated, use cursor. Ignored when cursor is given.",
             "schema": {
+              "default": 1,
               "type": "integer",
               "minimum": 1,
-              "maximum": 10000,
-              "default": 1
+              "maximum": 10000
             }
           }
         ],
@@ -1022,12 +1022,12 @@
                     ]
                   },
                   "interestTags": {
+                    "minItems": 1,
+                    "maxItems": 14,
                     "type": "array",
                     "items": {
                       "type": "string"
-                    },
-                    "minItems": 1,
-                    "maxItems": 14
+                    }
                   },
                   "availability": {
                     "type": "string",
@@ -1050,6 +1050,7 @@
                     ]
                   },
                   "preferredHours": {
+                    "maxItems": 4,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -1059,15 +1060,14 @@
                         "EVENING",
                         "NIGHT"
                       ]
-                    },
-                    "maxItems": 4
+                    }
                   },
                   "projectLinks": {
+                    "maxItems": 20,
                     "type": "array",
                     "items": {
                       "type": "string"
-                    },
-                    "maxItems": 20
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -2326,6 +2326,8 @@
                     "maxLength": 500
                   },
                   "lookingFor": {
+                    "default": [],
+                    "maxItems": 20,
                     "type": "array",
                     "items": {
                       "anyOf": [
@@ -2345,10 +2347,10 @@
                               "pattern": "^[a-z0-9][a-z0-9._+#-]*$"
                             },
                             "priority": {
+                              "default": 2,
                               "type": "integer",
                               "minimum": 1,
-                              "maximum": 3,
-                              "default": 2
+                              "maximum": 3
                             }
                           },
                           "required": [
@@ -2357,20 +2359,17 @@
                           "additionalProperties": false
                         }
                       ]
-                    },
-                    "maxItems": 20,
-                    "default": []
+                    }
                   },
                   "listed": {
-                    "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "type": "boolean"
                   }
                 },
                 "required": [
                   "hackathonId",
                   "name"
-                ],
-                "additionalProperties": false
+                ]
               }
             }
           }
@@ -2514,10 +2513,10 @@
             "in": "query",
             "required": false,
             "schema": {
+              "default": 20,
               "type": "integer",
               "minimum": 1,
-              "maximum": 50,
-              "default": 20
+              "maximum": 50
             }
           },
           {
@@ -2537,12 +2536,12 @@
             "required": false,
             "description": "How much a self-rating with no evidence counts.",
             "schema": {
+              "default": "half",
               "type": "string",
               "enum": [
                 "half",
                 "full"
-              ],
-              "default": "half"
+              ]
             }
           }
         ],
@@ -2774,8 +2773,7 @@
                 },
                 "required": [
                   "userId"
-                ],
-                "additionalProperties": false
+                ]
               }
             }
           }
@@ -3004,8 +3002,7 @@
                 },
                 "required": [
                   "userId"
-                ],
-                "additionalProperties": false
+                ]
               }
             }
           }
@@ -3387,6 +3384,8 @@
                     "pattern": "^[A-Za-z0-9_-]+$"
                   },
                   "ratings": {
+                    "minItems": 1,
+                    "maxItems": 10,
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -3408,9 +3407,7 @@
                         "rating"
                       ],
                       "additionalProperties": false
-                    },
-                    "minItems": 1,
-                    "maxItems": 10
+                    }
                   },
                   "comment": {
                     "anyOf": [
@@ -3618,10 +3615,10 @@
             "in": "query",
             "required": false,
             "schema": {
+              "default": 20,
               "type": "integer",
               "minimum": 1,
-              "maximum": 50,
-              "default": 20
+              "maximum": 50
             }
           },
           {
@@ -3714,28 +3711,26 @@
                     },
                     "required": [
                       "all"
-                    ],
-                    "additionalProperties": false
+                    ]
                   },
                   {
                     "type": "object",
                     "properties": {
                       "ids": {
+                        "minItems": 1,
+                        "maxItems": 100,
                         "type": "array",
                         "items": {
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 64,
                           "pattern": "^[A-Za-z0-9_-]+$"
-                        },
-                        "minItems": 1,
-                        "maxItems": 100
+                        }
                       }
                     },
                     "required": [
                       "ids"
-                    ],
-                    "additionalProperties": false
+                    ]
                   }
                 ]
               }
@@ -3926,6 +3921,8 @@
                 "type": "object",
                 "properties": {
                   "preferences": {
+                    "minItems": 1,
+                    "maxItems": 12,
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -3958,17 +3955,13 @@
                         "type",
                         "inApp",
                         "email"
-                      ],
-                      "additionalProperties": false
-                    },
-                    "minItems": 1,
-                    "maxItems": 12
+                      ]
+                    }
                   }
                 },
                 "required": [
                   "preferences"
-                ],
-                "additionalProperties": false
+                ]
               }
             }
           }
@@ -4056,8 +4049,7 @@
                 },
                 "required": [
                   "description"
-                ],
-                "additionalProperties": false
+                ]
               }
             }
           }
@@ -4152,10 +4144,10 @@
             "in": "query",
             "required": false,
             "schema": {
+              "default": 20,
               "type": "integer",
               "minimum": 1,
-              "maximum": 50,
-              "default": 20
+              "maximum": 50
             }
           },
           {
@@ -4283,6 +4275,7 @@
             "in": "query",
             "required": false,
             "schema": {
+              "default": "DEAD",
               "type": "string",
               "enum": [
                 "PENDING",
@@ -4290,8 +4283,7 @@
                 "SUCCEEDED",
                 "DEAD",
                 "CANCELLED"
-              ],
-              "default": "DEAD"
+              ]
             }
           }
         ],
@@ -4538,7 +4530,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
+                "oneOf": [
                   {
                     "type": "object",
                     "properties": {
@@ -4572,18 +4564,18 @@
                         ]
                       },
                       "aliases": {
+                        "default": [],
+                        "maxItems": 20,
                         "type": "array",
                         "items": {
                           "type": "string",
                           "minLength": 1,
                           "maxLength": 60
-                        },
-                        "maxItems": 20,
-                        "default": []
+                        }
                       },
                       "strictMatch": {
-                        "type": "boolean",
-                        "default": false
+                        "default": false,
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -4607,8 +4599,8 @@
                         "pattern": "^[a-z0-9][a-z0-9._+#-]*$"
                       },
                       "addAlias": {
-                        "type": "boolean",
-                        "default": true
+                        "default": true,
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -4822,11 +4814,13 @@
                   },
                   "startsAt": {
                     "type": "string",
-                    "format": "date-time"
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
                   },
                   "endsAt": {
                     "type": "string",
-                    "format": "date-time"
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
                   },
                   "teamSizeMin": {
                     "type": "integer",
@@ -4988,11 +4982,13 @@
                   },
                   "startsAt": {
                     "type": "string",
-                    "format": "date-time"
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
                   },
                   "endsAt": {
                     "type": "string",
-                    "format": "date-time"
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
                   },
                   "teamSizeMin": {
                     "type": "integer",
@@ -5265,13 +5261,13 @@
             "in": "query",
             "required": false,
             "schema": {
+              "default": "all",
               "type": "string",
               "enum": [
                 "all",
                 "admins",
                 "suspended"
-              ],
-              "default": "all"
+              ]
             }
           },
           {
@@ -5288,10 +5284,10 @@
             "in": "query",
             "required": false,
             "schema": {
+              "default": 20,
               "type": "integer",
               "minimum": 1,
-              "maximum": 50,
-              "default": 20
+              "maximum": 50
             }
           }
         ],
@@ -5381,7 +5377,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "anyOf": [
+                "oneOf": [
                   {
                     "type": "object",
                     "properties": {

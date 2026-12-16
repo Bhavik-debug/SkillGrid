@@ -47,7 +47,7 @@ export const interests = z
   .transform((tags) => [...new Set(tags)]);
 
 export const availability = z.enum(AVAILABILITY_OPTIONS, {
-  errorMap: () => ({ message: "Please select your availability." }),
+  error: "Please select your availability.",
 });
 
 export const onboardingInput = z.object({ interestTags: interests, availability, projectLinks });
@@ -94,7 +94,7 @@ export const teamNeed = z.object({ slug, priority: z.number().int().min(1).max(3
 export const teamNeeds = z.array(teamNeed).max(20);
 
 export const deleteAccountInput = z
-  .object({ confirm: z.string().trim().toLowerCase().pipe(z.literal(DELETE_CONFIRMATION, { errorMap: () => ({ message: `Type "${DELETE_CONFIRMATION}" to confirm.` }) })) })
+  .object({ confirm: z.string().trim().toLowerCase().pipe(z.literal(DELETE_CONFIRMATION, { error: `Type "${DELETE_CONFIRMATION}" to confirm.` })) })
   .strict();
 
 // --- Admin -----------------------------------------------------------------

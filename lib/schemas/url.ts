@@ -22,7 +22,7 @@ export const httpUrl = z
   .max(MAX_URL_LENGTH, `Links can be at most ${MAX_URL_LENGTH} characters.`)
   .transform((raw, ctx) => {
     const fail = (message: string) => {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+      ctx.addIssue({ code: "custom", message });
       return z.NEVER;
     };
     let url: URL;

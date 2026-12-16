@@ -51,7 +51,7 @@ export const notificationPayloadSchema = z.object({
     .regex(/^\/(?!\/)[\w\-./?=&%#]*$/, "link must be an app-relative path")
     .nullable()
     .optional(),
-  data: z.record(z.unknown()).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
   dedupeKey: z.string().max(200).optional(),
 });
 

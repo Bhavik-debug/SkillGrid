@@ -17,14 +17,14 @@ export const weightedSkill = z
     const parsedSlug = slug.safeParse(s);
     const weight = w === undefined ? undefined : Number(w);
     if (!parsedSlug.success || (weight !== undefined && !(Number.isInteger(weight) && weight >= 1 && weight <= 3))) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `"${v}" must be slug or slug:weight (weight 1-3)` });
+      ctx.addIssue({ code: "custom", message: `"${v}" must be slug or slug:weight (weight 1-3)` });
       return z.NEVER;
     }
     return { slug: parsedSlug.data, weight };
   });
 
 /** A query value that may be repeated (?a=1&a=2) or comma-separated (?a=1,2). */
-export function listOf<T extends z.ZodTypeAny>(item: T, max: number) {
+export function listOf<T extends z.ZodType<unknown, string>>(item: T, max: number) {
   return z
     .union([z.string(), z.array(z.string())])
     .optional()

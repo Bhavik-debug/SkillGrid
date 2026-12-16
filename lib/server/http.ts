@@ -64,7 +64,7 @@ function zodDetails(error: z.ZodError) {
 }
 
 /** Validates the query string. Repeated keys become arrays. */
-export function parseQuery<T extends z.ZodTypeAny>(req: NextRequest, schema: T): z.infer<T> {
+export function parseQuery<T extends z.ZodType>(req: NextRequest, schema: T): z.infer<T> {
   const raw: Record<string, string | string[]> = {};
   for (const key of new Set(req.nextUrl.searchParams.keys())) {
     const all = req.nextUrl.searchParams.getAll(key);
@@ -77,7 +77,7 @@ export function parseQuery<T extends z.ZodTypeAny>(req: NextRequest, schema: T):
 }
 
 /** Reads and validates a JSON body, capped at 64KB. */
-export async function parseBody<T extends z.ZodTypeAny>(req: NextRequest, schema: T): Promise<z.infer<T>> {
+export async function parseBody<T extends z.ZodType>(req: NextRequest, schema: T): Promise<z.infer<T>> {
   const type = req.headers.get("content-type") ?? "";
   if (!type.toLowerCase().startsWith("application/json")) throw badRequest("Expected an application/json body.");
   const text = await req.text();

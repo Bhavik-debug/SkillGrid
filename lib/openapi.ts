@@ -3,27 +3,21 @@
 // are written by hand. `npm run openapi` writes docs/openapi.json, and
 // tests/openapi.test.ts checks that file and the list of routes.
 
-import type { z } from "zod";
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { z } from "zod";
 
 import * as api from "@/lib/schemas/api";
 import * as domain from "@/lib/schemas/domain";
 
 type Json = Record<string, unknown>;
 
-function schemaOf(schema: z.ZodTypeAny): Json {
+function schemaOf(schema: z.ZodType): Json {
   // "input": what a client sends, before trimming and other transforms.
-  const { $schema: _omitted, ...rest } = zodToJsonSchema(schema, {
-    target: "jsonSchema2019-09",
-    $refStrategy: "none",
-    pipeStrategy: "input",
-    effectStrategy: "input",
-  }) as Json;
+  const { $schema: _omitted, ...rest } = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Json;
   void _omitted;
   return rest;
 }
 
-function queryParameters(schema: z.ZodTypeAny): Json[] {
+function queryParameters(schema: z.ZodType): Json[] {
   const { properties = {}, required = [] } = schemaOf(schema) as { properties?: Record<string, Json>; required?: string[] };
   return Object.entries(properties).map(([name, s]) => {
     const { description, ...rest } = s;
@@ -47,8 +41,8 @@ const ERROR_TEXT: Record<number, string> = {
 
 type Op = {
   summary: string;
-  query?: z.ZodTypeAny;
-  body?: z.ZodTypeAny;
+  query?: z.ZodType;
+  body?: z.ZodType;
   /** Non-JSON request body. */
   requestBody?: Json;
   status?: 200 | 201;
