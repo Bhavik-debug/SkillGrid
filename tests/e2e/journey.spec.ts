@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { db, makeHackathon, pickSkill, signedInPage, step } from "./helpers";
+import { db, makeHackathon, pickSkill, signedInPage, step, told } from "./helpers";
 
 // One story told by three members and an admin, each in their own browser.
 // The steps depend on each other, so they run in order and stop at a failure.
@@ -115,8 +115,7 @@ test("a lead starts a team and is recommended the person who fills the gap", asy
 
 test("the invited person is told, accepts, and is on the team", async () => {
   const { page } = bob;
-  await page.goto("/notifications");
-  await expect(page.getByText("Alice Rao invited you to Monsoon Makers")).toBeVisible();
+  await told(page, "Alice Rao invited you to Monsoon Makers");
   await page.goto("/invites");
   await page.getByRole("button", { name: "Accept" }).click();
   await expect(page.getByRole("button", { name: "Accept" })).toHaveCount(0);
@@ -170,8 +169,7 @@ test("after the hackathon, teammates rate each other and scores move", async () 
   await expect.poll(() => scoreOf(alice, "React"), { timeout: 30_000 }).toBeGreaterThan(before.alice);
   await expect(scoreRow(alice.page, "React")).not.toContainText("Verified"); // one isn't enough
 
-  await bob.page.goto("/notifications");
-  await expect(bob.page.getByText("A teammate gave you feedback").first()).toBeVisible();
+  await told(bob.page, "A teammate gave you feedback");
   await bob.page.goto("/profile/feedback");
   await expect(bob.page.getByText("Shipped the API in a day.")).toBeVisible();
   // Feedback is anonymous to the person who gets it. (Cara is still named under
@@ -192,8 +190,7 @@ test("an admin approves the skill request and the reporter gets the skill", asyn
 
   await alice.page.goto("/profile/skills");
   await expect(alice.page.getByRole("region", { name: "Your skills" }).getByRole("radiogroup", { name: "Zorblang" })).toBeVisible();
-  await alice.page.goto("/notifications");
-  await expect(alice.page.getByText("Your skill request was reviewed")).toBeVisible();
+  await told(alice.page, "Your skill request was reviewed");
 });
 
 test("no page logged a script error, a blocked resource or a server error", () => {
