@@ -187,12 +187,19 @@ async function drainAll() {
 
 /** Deletes every demo row, and the resume files behind them. Returns how many accounts went. */
 export async function removeDemo(): Promise<number> {
-  const files = await prisma.resume.findMany({ where: { user: { isDemo: true } }, select: { storageKey: true } });
-  const ids = (await prisma.user.findMany({ where: { isDemo: true }, select: { id: true } })).map((u) => u.id);
-  if (ids.length > 0) {
-    await prisma.$executeRaw`DELETE FROM jobs WHERE payload->>'userId' = ANY(${ids})`;
-    await prisma.auditLog.deleteMany({ where: { OR: [{ actorId: { in: ids } }, { entityId: { in: ids } }] } });
-  }
+  const demoTeam = { hackathon: { isDemo: true } };
+  const [users, files, teams, invites] = await Promise.all([
+    prisma.user.findMany({ where: { isDemo: true }, select: { id: true } }),
+    prisma.resume.findMany({ where: { user: { isDemo: true } }, select: { id: true, storageKey: true } }),
+    prisma.team.findMany({ where: demoTeam, select: { id: true } }),
+    prisma.teamInvite.findMany({ where: { team: demoTeam }, select: { id: true } }),
+  ]);
+  const ids = users.map((u) => u.id);
+  // Jobs and audit entries name rows by id without a foreign key, so nothing cascades to them.
+  const resumeIds = files.map((f) => f.id);
+  await prisma.$executeRaw`DELETE FROM jobs WHERE payload->>'userId' = ANY(${ids}) OR payload->>'resumeId' = ANY(${resumeIds})`;
+  const entities = [...ids, ...resumeIds, ...teams.map((t) => t.id), ...invites.map((i) => i.id)];
+  await prisma.auditLog.deleteMany({ where: { OR: [{ actorId: { in: ids } }, { entityId: { in: entities } }] } });
   await prisma.hackathon.deleteMany({ where: { isDemo: true } });
   await prisma.user.deleteMany({ where: { isDemo: true } });
   await removeStoredFiles(files.map((f) => f.storageKey));
