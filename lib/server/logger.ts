@@ -3,6 +3,8 @@
 // pino would be faster, but log volume here is tiny and this keeps the
 // edge/serverless bundle free of worker threads.
 
+import { currentContext } from "@/lib/server/request-context";
+
 type Level = "debug" | "info" | "warn" | "error";
 const ORDER: Record<Level | "silent", number> = { debug: 10, info: 20, warn: 30, error: 40, silent: 100 };
 
@@ -26,7 +28,7 @@ export type Logger = {
 function make(base: Record<string, unknown>): Logger {
   const emit = (level: Level, msg: string, fields: Record<string, unknown> = {}) => {
     if (ORDER[level] < threshold()) return;
-    const record: Record<string, unknown> = { ts: new Date().toISOString(), level, msg, ...base };
+    const record: Record<string, unknown> = { ts: new Date().toISOString(), level, msg, ...currentContext(), ...base };
     for (const [k, v] of Object.entries(fields)) record[k] = k === "err" || v instanceof Error ? serialiseError(v) : v;
     const line = JSON.stringify(record);
     if (level === "error") console.error(line);

@@ -2,13 +2,13 @@ import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 
+import { isEmailAllowed } from "@/lib/config";
 import { prisma } from "@/lib/prisma";
 
-// Only accounts on the college's Google Workspace domain may sign in.
+// Only accounts on the community's email domains may sign in (lib/config.ts).
 // GitHub is intentionally NOT an auth provider here — it's connected
 // later, per-user, as an evidence source, with its own hand-rolled OAuth
 // flow outside Auth.js (see lib/github.ts and app/api/github).
-const ALLOWED_EMAIL_DOMAIN = process.env.ALLOWED_EMAIL_DOMAIN;
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: PrismaAdapter(prisma),
@@ -25,10 +25,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
   callbacks: {
     async signIn({ user }) {
-      if (!ALLOWED_EMAIL_DOMAIN) return true; // not configured, allow all (dev)
-      return Boolean(
-        user.email?.toLowerCase().endsWith(`@${ALLOWED_EMAIL_DOMAIN.toLowerCase()}`),
-      );
+      if (!isEmailAllowed(user.email)) return false;
+      const account = user.email
+        ? await prisma.user.findUnique({ where: { email: user.email }, select: { suspendedAt: true } })
+        : null;
+      return account?.suspendedAt ? "/?error=Suspended" : true;
     },
   },
   // Send auth errors (e.g. AccessDenied for a non-college account) back to

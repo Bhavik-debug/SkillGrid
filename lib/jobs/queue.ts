@@ -14,8 +14,9 @@ import { randomUUID } from "node:crypto";
 
 import { Prisma, type PrismaClient } from "@prisma/client";
 
-import { LOCK_TIMEOUT_MS, formatJobError, retryDelayMs, shouldRetry } from "@/lib/jobs/core";
+import { LOCK_TIMEOUT_MS, MAX_DELAY_MS, formatJobError, retryDelayMs, shouldRetry } from "@/lib/jobs/core";
 import { prisma } from "@/lib/prisma";
+import { currentContext } from "@/lib/server/request-context";
 
 export type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -37,7 +38,9 @@ export async function enqueue(db: Db, type: string, payload: unknown, opts: Enqu
   const id = randomUUID();
   const runAt = opts.runAt ?? new Date();
   const maxAttempts = opts.maxAttempts ?? 5;
-  const json = JSON.stringify(payload ?? {});
+  // The id of the request that caused the job, so its logs can be joined up.
+  const requestId = currentContext()?.requestId;
+  const json = JSON.stringify(requestId ? { ...(payload as object), requestId } : (payload ?? {}));
   const inserted = await db.$executeRaw`
     INSERT INTO jobs (id, type, payload, status, attempts, "maxAttempts", "runAt", "dedupeKey", "createdAt", "updatedAt")
     VALUES (${id}, ${type}, ${json}::jsonb, 'PENDING', 0, ${maxAttempts}, ${runAt}, ${opts.dedupeKey ?? null}, NOW(), NOW())
@@ -80,7 +83,7 @@ export async function fail(
   job: Pick<ClaimedJob, "id" | "attempts" | "maxAttempts">,
   workerId: string,
   err: unknown,
-  opts: { permanent?: boolean } = {},
+  opts: { permanent?: boolean; retryInMs?: number } = {},
   db: Db = prisma,
 ): Promise<"retry" | "dead" | "cancelled"> {
   const message = formatJobError(err);
@@ -91,7 +94,7 @@ export async function fail(
       WHERE id = ${job.id} AND "lockedBy" = ${workerId}`;
     return "dead";
   }
-  const runAt = new Date(Date.now() + retryDelayMs(job.attempts));
+  const runAt = new Date(Date.now() + (opts.retryInMs === undefined ? retryDelayMs(job.attempts) : Math.min(MAX_DELAY_MS, opts.retryInMs + 1000)));
   const retried = await db.$executeRaw`
     UPDATE jobs j SET status = 'PENDING', "runAt" = ${runAt}, "lastError" = ${message},
                       "lockedAt" = NULL, "lockedBy" = NULL, "updatedAt" = NOW()

@@ -9,6 +9,9 @@ export const PERIODIC: { type: string; everyMs: number }[] = [
   { type: "invites.expire", everyMs: 15 * 60_000 },
   { type: "hackathon.reminders", everyMs: 60 * 60_000 },
   { type: "hackathon.sync", everyMs: 24 * 60 * 60_000 },
+  { type: "github.resync", everyMs: 24 * 60 * 60_000 },
+  // Cheap when nobody is behind. Picks up a new SCORING_VERSION within minutes of a deploy.
+  { type: "scores.policy", everyMs: 15 * 60_000 },
   { type: "jobs.prune", everyMs: 24 * 60 * 60_000 },
 ];
 

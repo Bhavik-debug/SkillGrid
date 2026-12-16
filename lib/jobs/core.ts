@@ -28,6 +28,17 @@ export function formatJobError(err: unknown): string {
   return text.slice(0, 1000);
 }
 
+/** Thrown when a dependency said how long to wait (a rate limit): retried then, not on the usual backoff. */
+export class RetryAfterError extends Error {
+  constructor(
+    message: string,
+    readonly waitMs: number,
+  ) {
+    super(message);
+    this.name = "RetryAfterError";
+  }
+}
+
 /** Thrown by a handler for failures that retrying cannot fix (bad payload, missing row). */
 export class PermanentJobError extends Error {
   constructor(message: string) {

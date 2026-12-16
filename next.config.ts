@@ -1,6 +1,20 @@
 import type { NextConfig } from "next";
 
+// The Content-Security-Policy needs a per-request nonce, so it is set in proxy.ts.
+const SECURITY_HEADERS = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+  // Browsers ignore this over plain http, so local development is unaffected.
+  { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+];
+
 const nextConfig: NextConfig = {
+  // Lets a second build or dev server (end-to-end tests) run beside a normal one.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
+  poweredByHeader: false,
+  headers: async () => [{ source: "/:path*", headers: SECURITY_HEADERS }],
   experimental: {
     serverActions: {
       bodySizeLimit: "5mb",

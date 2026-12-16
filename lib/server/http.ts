@@ -41,6 +41,24 @@ export function expectedOrigins(req: NextRequest): string[] {
   return origins;
 }
 
+/** A path segment, percent-decoded. A malformed escape stays as it is and simply won't match anything. */
+export function pathSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+// Postgres can't store NUL in text, so it would surface as a 500 from deep inside a query.
+const NUL_MESSAGE = "Text can't contain null characters.";
+
+function hasNul(value: unknown): boolean {
+  if (typeof value === "string") return value.includes("\0");
+  if (value && typeof value === "object") return Object.values(value).some(hasNul);
+  return false;
+}
+
 function zodDetails(error: z.ZodError) {
   return error.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
 }
@@ -50,6 +68,7 @@ export function parseQuery<T extends z.ZodTypeAny>(req: NextRequest, schema: T):
   const raw: Record<string, string | string[]> = {};
   for (const key of new Set(req.nextUrl.searchParams.keys())) {
     const all = req.nextUrl.searchParams.getAll(key);
+    if (all.some((v) => v.includes("\0"))) throw badRequest(NUL_MESSAGE);
     raw[key] = all.length > 1 ? all : all[0];
   }
   const r = schema.safeParse(raw);
@@ -69,6 +88,7 @@ export async function parseBody<T extends z.ZodTypeAny>(req: NextRequest, schema
   } catch {
     throw badRequest("Malformed JSON body.");
   }
+  if (hasNul(json)) throw badRequest(NUL_MESSAGE);
   const r = schema.safeParse(json);
   if (!r.success) throw new AppError("VALIDATION_FAILED", "Invalid request body.", { details: zodDetails(r.error) });
   return r.data;

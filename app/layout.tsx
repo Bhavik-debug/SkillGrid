@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Bricolage_Grotesque, JetBrains_Mono, Schibsted_Grotesk } from "next/font/google";
+import { orgShortName } from "@/lib/config";
+
 import "./globals.css";
 
 const bricolage = Bricolage_Grotesque({
@@ -21,9 +23,9 @@ const jetbrains = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SkillGrid",
+  title: { default: "SkillGrid", template: "%s · SkillGrid" },
   description:
-    "SkillGrid helps Thapar students find hackathon teammates, with skill profiles backed by evidence from resumes, GitHub and peer feedback.",
+    `SkillGrid helps ${orgShortName()} students find hackathon teammates, with skill profiles backed by evidence from resumes, GitHub and peer feedback.`,
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
