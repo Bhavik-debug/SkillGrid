@@ -10,7 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { ScoreBreakdown } from "./ScoreBreakdown";
 
 export const metadata: Metadata = {
-  title: "SkillGrid – Your grid",
+  title: "Your grid",
 };
 
 const linkClass = "rounded-theme-sm text-sm font-semibold text-trust underline underline-offset-4 hover:text-trust-strong";

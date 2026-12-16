@@ -10,12 +10,22 @@
 import { useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 
+import { SKILL_RATING_LABELS } from "@/lib/skills";
+
 import { cellStyle, type CellLevel } from "./cell-color";
 
 export type { CellLevel };
 export type GridRow = { label: string; cells: CellLevel[] };
 
 const LEVEL_TEXT = ["nothing on file", "light", "some", "solid", "strong"];
+// The self column shows a rating, not a strength of evidence, so it says so.
+const SELF_TEXT = [
+  "not rated",
+  SKILL_RATING_LABELS.BEGINNER,
+  SKILL_RATING_LABELS.BEGINNER,
+  SKILL_RATING_LABELS.INTERMEDIATE,
+  SKILL_RATING_LABELS.ADVANCED,
+];
 
 const SIZES = {
   sm: { cell: "h-3 w-3 rounded-[3px]", gap: "gap-[3px]", label: "text-xs w-24" },
@@ -81,6 +91,7 @@ export function EvidenceGrid({
               </th>
               {row.cells.map((level, c) => {
                 const isSelf = c === selfColumn;
+                const text = isSelf ? SELF_TEXT[level] : LEVEL_TEXT[level];
                 const crossed = hover !== null && (hover.r === r || hover.c === c);
                 const exact = hover?.r === r && hover?.c === c;
                 return (
@@ -103,10 +114,10 @@ export function EvidenceGrid({
                           delay: shouldAnimate ? (r + c) * 0.035 : 0,
                           ease: [0.22, 1, 0.36, 1],
                         }}
-                        title={`${row.label} · ${columns[c]}: ${LEVEL_TEXT[level]}`}
+                        title={`${row.label} · ${columns[c]}: ${text}`}
                       >
                         <span className="sr-only">
-                          {columns[c]}: {LEVEL_TEXT[level]}
+                          {columns[c]}: {text}
                         </span>
                       </motion.span>
                     </div>
