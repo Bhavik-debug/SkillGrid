@@ -9,6 +9,8 @@ x-app-env: &app-env
   AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET in .env (openssl rand -base64 32)}
   AUTH_TRUST_HOST: "true"
   LOG_LEVEL: ${LOG_LEVEL:-info}
+  # Used unless BLOB_READ_WRITE_TOKEN is set. The web app writes, the worker reads.
+  RESUME_STORAGE_DIR: /data/resumes
 
 services:
   postgres:
@@ -40,7 +42,7 @@ services:
     image: skillgrid:local
     env_file: [{ path: .env, required: false }]
     environment: *app-env
-    command: ["sh", "-c", "npx prisma migrate deploy && npx prisma db seed"]
+    command: ["sh", "-c", "npx prisma migrate deploy && npm run db:seed:catalog"]
     healthcheck: { disable: true }
     depends_on:
       postgres: { condition: service_healthy }
@@ -53,6 +55,7 @@ services:
       # The worker container drains the queue; inline draining is a serverless aid.
       JOBS_INLINE_DRAIN: "off"
     ports: ["${APP_HOST_PORT:-3000}:3000"]
+    volumes: [resumes:/data/resumes]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -62,6 +65,7 @@ services:
     env_file: [{ path: .env, required: false }]
     environment: *app-env
     command: ["npm", "run", "worker"]
+    volumes: [resumes:/data/resumes]
     # The image's healthcheck probes HTTP; the worker serves none.
     healthcheck: { disable: true }
     depends_on:
@@ -72,3 +76,4 @@ services:
 
 volumes:
   pgdata:
+  resumes:

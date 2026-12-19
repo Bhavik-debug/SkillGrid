@@ -38,13 +38,30 @@ describe("score recompute", () => {
     await prisma.evidenceRecord.create({
       data: { userId: u.id, source: "PEER_FEEDBACK", payload: { version: 1, verified: true, skills: [{ slug: "react", level: 4, raters: 2 }] } },
     });
-    await recomputeUserScores(u.id);
+    await recomputeUserScores(u.id, "PEER_FEEDBACK");
     expect(await prisma.scoreHistory.count({ where: { userId: u.id } })).toBe(2);
     expect((await prisma.skillScore.findFirstOrThrow({ where: { userId: u.id } })).verified).toBe(true);
 
     const x = await explainUserScores(u.id);
     expect(x.skills[0]).toMatchObject({ slug: "react", score: 35, status: "verified" });
     expect(x.history.map((h) => h.evidenceScore)).toEqual([2, 7]);
+  });
+
+  it("folds quick changes for one reason into one row, and drops the row when they cancel out", async () => {
+    const u = await createUser({ onboarded: true });
+    await rate(u.id, "react", "ADVANCED");
+    await recomputeUserScores(u.id, "PEER_FEEDBACK");
+    const go = async (level: "BEGINNER" | "INTERMEDIATE" | "ADVANCED") => {
+      for (const s of ["python", "go", "docker"]) await rate(u.id, s, level);
+      await recomputeUserScores(u.id, "SELF_RATING_CHANGED");
+    };
+    await go("BEGINNER");
+    await go("ADVANCED");
+    const rows = await prisma.scoreHistory.findMany({ where: { userId: u.id }, orderBy: { createdAt: "asc" } });
+    expect(rows.map((r) => [r.reason, r.skillCount])).toEqual([["PEER_FEEDBACK", 1], ["SELF_RATING_CHANGED", 4]]);
+    await prisma.userSkill.deleteMany({ where: { userId: u.id, skill: { slug: { not: "react" } } } });
+    await recomputeUserScores(u.id, "SELF_RATING_CHANGED");
+    expect(await prisma.scoreHistory.count({ where: { userId: u.id } })).toBe(1);
   });
 
   it("a queued recompute job runs through the worker", async () => {

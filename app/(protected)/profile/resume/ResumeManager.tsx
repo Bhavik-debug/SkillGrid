@@ -1,38 +1,26 @@
 "use client";
 
-import { useActionState, useEffect, useId, useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 
-import { Eyebrow, PrimaryButton, Pill, SecondaryButton } from "@/app/ui/primitives";
+import { Eyebrow, Pill, PrimaryButton, SecondaryButton } from "@/app/ui/primitives";
+import { usePolled } from "@/app/ui/use-polled";
+import { useResumeUpload } from "@/app/ui/use-resume-upload";
+import type { ResumeView } from "@/lib/resumes";
 
-import { reuploadResumeAction, selectResumeAction, type ReuploadState } from "./actions";
+import { deleteResumeAction, retryResumeAction, selectResumeAction } from "./actions";
 
-export type ResumeEntry = {
-  id: string;
-  filename: string;
-  uploadedAt: string;
-  extractedSkills: { slug: string; name: string }[];
-  usedOcr: boolean;
-  active: boolean;
-};
-
-// Mirrors MAX_RESUME_BYTES in lib/resume-upload.ts. Only used to warn
-// early in the picker; the server still does the real validation.
-const MAX_BYTES = 5 * 1024 * 1024;
-// The upload and the parse happen in one server request. After this long
-// the bytes are almost certainly sent and the server is reading the PDF.
-const PARSING_AFTER_MS = 1500;
 // Decorative cells in the drop zone; they fill once a file is chosen.
 const PREVIEW_CELLS = ["bg-cell-1", "bg-cell-2", "bg-cell-3", "bg-cell-4", "bg-cell-2", "bg-cell-3", "bg-cell-4", "bg-cell-3"];
 
-export function ResumeManager({ resumes }: { resumes: ResumeEntry[] }) {
-  const [state, formAction, isPending] = useActionState<ReuploadState, FormData>(
-    reuploadResumeAction,
-    null,
-  );
+const isReading = (r: ResumeView) => r.status === "PENDING" || r.status === "PROCESSING";
+const anyReading = (rs: ResumeView[]) => rs.some(isReading);
+
+export function ResumeManager({ resumes: initial, ocr }: { resumes: ResumeView[]; ocr: boolean }) {
+  const resumes = usePolled("/api/v1/me/resumes", initial, anyReading);
 
   return (
     <div className="flex flex-col gap-8">
-      <UploadPanel state={state} formAction={formAction} isPending={isPending} />
+      <UploadPanel ocr={ocr} />
 
       <section aria-labelledby="resume-ledger-heading">
         <div className="flex items-baseline justify-between gap-3 border-b border-border-strong pb-2">
@@ -44,15 +32,10 @@ export function ResumeManager({ resumes }: { resumes: ResumeEntry[] }) {
           </span>
         </div>
         {resumes.length === 0 ? (
-          <div className="py-6">
-            <p className="flex items-center gap-2 text-sm text-ink-muted">
-              <span
-                aria-hidden="true"
-                className="inline-block h-3 w-3 rounded-[3px] border border-dashed border-border-strong"
-              />
-              No resumes yet. Upload a PDF above and the skills it names become evidence on your profile.
-            </p>
-          </div>
+          <p className="flex items-center gap-2 py-6 text-sm text-ink-muted">
+            <span aria-hidden="true" className="inline-block h-3 w-3 rounded-[3px] border border-dashed border-border-strong" />
+            No resumes yet. Upload a PDF above and the skills it names become evidence on your profile.
+          </p>
         ) : (
           <ol className="divide-y divide-border">
             {resumes.map((resume) => (
@@ -65,36 +48,13 @@ export function ResumeManager({ resumes }: { resumes: ResumeEntry[] }) {
   );
 }
 
-type Phase = "uploading" | "parsing";
-
-function UploadPanel({
-  state,
-  formAction,
-  isPending,
-}: {
-  state: ReuploadState;
-  formAction: (formData: FormData) => void;
-  isPending: boolean;
-}) {
+function UploadPanel({ ocr }: { ocr: boolean }) {
   const inputId = useId();
   const hintId = useId();
-  const [file, setFile] = useState<{ name: string; size: number } | null>(null);
-  const [phase, setPhase] = useState<Phase>("uploading");
-
-  useEffect(() => {
-    if (!isPending) return;
-    const t = setTimeout(() => setPhase("parsing"), PARSING_AFTER_MS);
-    return () => clearTimeout(t);
-  }, [isPending]);
-
-  const tooLarge = file !== null && file.size > MAX_BYTES;
-  const status = isPending ? phase : state?.error ? "error" : "idle";
+  const { inputRef, file, problem, pending, pick, submit } = useResumeUpload(() => {});
 
   return (
-    <section
-      aria-labelledby="upload-heading"
-      className="rounded-theme-lg border border-border bg-surface"
-    >
+    <section aria-labelledby="upload-heading" className="rounded-theme-lg border border-border bg-surface">
       <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3">
         <h2 id="upload-heading">
           <Eyebrow>Upload a new resume</Eyebrow>
@@ -103,146 +63,79 @@ function UploadPanel({
       </div>
 
       <form
-        action={formAction}
-        onSubmit={() => setPhase("uploading")}
-        onReset={() => setFile(null)}
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
         className="flex flex-col gap-4 p-5"
       >
         <div
+          onDragOver={(e) => e.preventDefault()}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (!pending && e.dataTransfer.files[0]) pick(e.dataTransfer.files[0]);
+          }}
           className={`relative rounded-theme-md border border-dashed bg-graph px-4 py-8 text-center transition-colors has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-trust ${
-            status === "error" ? "border-danger/60" : "border-border-strong hover:border-trust"
-          } ${isPending ? "opacity-60" : ""}`}
+            problem ? "border-danger/60" : "border-border-strong hover:border-trust"
+          } ${pending ? "opacity-60" : ""}`}
         >
           <input
+            ref={inputRef}
             id={inputId}
             name="resume"
             type="file"
             accept=".pdf,application/pdf"
-            required
+            disabled={pending}
             aria-describedby={hintId}
-            onChange={(e) => {
-              const f = e.currentTarget.files?.[0];
-              setFile(f ? { name: f.name, size: f.size } : null);
-            }}
+            onChange={(e) => pick(e.currentTarget.files?.[0])}
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
           />
           <div aria-hidden="true" className="pointer-events-none mx-auto mb-3 grid w-max grid-cols-4 gap-[3px]">
             {PREVIEW_CELLS.map((cls, i) => (
-              <span
-                key={i}
-                className={`h-2.5 w-2.5 rounded-[2px] ${file ? cls : "bg-cell-0"} transition-colors`}
-              />
+              <span key={i} className={`h-2.5 w-2.5 rounded-[2px] ${file ? cls : "bg-cell-0"} transition-colors`} />
             ))}
           </div>
           <label htmlFor={inputId} className="pointer-events-none block text-sm font-semibold text-ink">
-            {file ? (
-              <span className="break-all font-mono font-medium">{file.name}</span>
-            ) : (
-              "Choose a PDF, or drop it here"
-            )}
+            {file ? <span className="break-all font-mono font-medium">{file.name}</span> : "Choose a PDF, or drop it here"}
           </label>
           <p id={hintId} className="pointer-events-none mt-1 font-mono text-xs text-ink-muted">
-            {file ? formatBytes(file.size) : "Text-based PDFs read best. Scanned ones go through OCR and take longer."}
+            {file ? formatBytes(file.size) : ocr ? "Text-based PDFs read best. Scanned ones go through OCR and take longer." : "Export it as text: scanned PDFs can't be read yet."}
           </p>
         </div>
 
-        {tooLarge && !isPending && (
-          <p className="rounded-theme-sm border border-warm/30 bg-warm/10 px-3 py-2 text-sm text-warm-strong">
-            This file is {formatBytes(file.size)}, over the 5MB limit. Compress it, or export the PDF again with
-            smaller images, before uploading.
+        {problem && (
+          <p role="alert" className="rounded-theme-sm border border-danger/30 bg-danger/5 px-3 py-2.5 text-sm font-medium text-danger">
+            {problem}
           </p>
         )}
 
-        <div aria-live="polite" className="contents">
-          {isPending && <UploadProgress phase={phase} />}
-          {!isPending && state?.error && <UploadError message={state.error} />}
-        </div>
-
-        <PrimaryButton type="submit" disabled={isPending} className="self-start">
-          {isPending ? (phase === "parsing" ? "Reading resume…" : "Uploading…") : "Upload and read skills"}
+        <PrimaryButton type="submit" disabled={pending || !file || !!problem} className="self-start">
+          {pending ? "Uploading…" : "Upload and read skills"}
         </PrimaryButton>
       </form>
     </section>
   );
 }
 
-function UploadProgress({ phase }: { phase: Phase }) {
-  const steps: { key: Phase; label: string }[] = [
-    { key: "uploading", label: "Uploading the file" },
-    { key: "parsing", label: "Reading text and matching skills" },
-  ];
-  const current = steps.findIndex((s) => s.key === phase);
-  return (
-    <ol className="flex flex-col gap-1.5" role="status">
-      {steps.map((step, i) => (
-        <li key={step.key} className={`flex items-center gap-2.5 text-sm ${i <= current ? "text-ink" : "text-ink-muted"}`}>
-          <span
-            aria-hidden="true"
-            className={`h-3 w-3 shrink-0 rounded-[3px] ${
-              i < current
-                ? "bg-trust"
-                : i === current
-                  ? "animate-pulse bg-trust/60 motion-reduce:animate-none"
-                  : "border border-border-strong"
-            }`}
-          />
-          {step.label}
-          {i === current && <span className="sr-only"> (in progress)</span>}
-        </li>
-      ))}
-      {phase === "parsing" && (
-        <li className="pl-5 text-xs text-ink-muted">Scanned PDFs can take up to a minute while we run OCR.</li>
-      )}
-    </ol>
-  );
-}
-
-// The server returns a short "what happened" reason (lib/resume-upload.ts,
-// lib/resume-parser.ts). Pair it with how to fix it, shown underneath.
-function fixFor(message: string): string | null {
-  const m = message.toLowerCase();
-  if (m.includes("5mb")) return "Compress the PDF, or export it again with smaller images, then upload it.";
-  if (m.includes("must be a pdf")) return "Save or export your resume as a PDF (File → Download → PDF in Google Docs or Word).";
-  if (m.includes("too little extractable text"))
-    return "This usually means a scanned or image-only PDF we couldn't read. Export a text-based PDF from the original document.";
-  if (m.includes("too long")) return "Upload just your resume, not a full portfolio, thesis or transcript.";
-  if (m.includes("no resume-style sections"))
-    return "Check the file has headings like Education, Experience, Projects or Skills.";
-  if (m.includes("no contact information")) return "Add your email address or phone number to the resume and upload it again.";
-  if (m.includes("couldn't read that pdf"))
-    return "The file may be damaged or password-protected. Re-export it without a password and try again.";
-  if (m.includes("choose a resume") || m.includes("upload a resume to continue"))
-    return "Pick a PDF file before pressing upload.";
-  return null;
-}
-
-function UploadError({ message }: { message: string }) {
-  const fix = fixFor(message);
-  return (
-    <div role="alert" className="rounded-theme-sm border border-danger/30 bg-danger/5 px-3 py-2.5 text-sm">
-      <p className="font-medium text-danger">{message}</p>
-      {fix && <p className="mt-0.5 text-ink-muted">{fix}</p>}
-    </div>
-  );
-}
-
-function ResumeRow({ resume }: { resume: ResumeEntry }) {
+function ResumeRow({ resume }: { resume: ResumeView }) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
 
-  function makeActive() {
+  function run(action: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>) {
     setError(null);
     startTransition(async () => {
-      const result = await selectResumeAction(resume.id);
-      if (result?.error) setError(result.error);
+      const result = await action(resume.id).catch(() => null);
+      if (!result) setError("That didn't go through. Check your connection and try again.");
+      else if (!result.ok) setError(result.error);
+      setConfirming(false);
     });
   }
 
-  const date = new Date(resume.uploadedAt).toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
+  const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }).format(
+    new Date(resume.uploadedAt),
+  );
+  const small = "px-3 py-1.5 text-xs";
 
   return (
     <li
@@ -253,9 +146,7 @@ function ResumeRow({ resume }: { resume: ResumeEntry }) {
         <div className="flex min-w-0 items-start gap-3">
           <span
             aria-hidden="true"
-            className={`mt-1 h-3 w-3 shrink-0 rounded-[3px] ${
-              resume.active ? "bg-trust" : "border border-border-strong"
-            }`}
+            className={`mt-1 h-3 w-3 shrink-0 rounded-[3px] ${resume.active ? "bg-trust" : "border border-border-strong"}`}
           />
           <div className="min-w-0">
             <p className="break-all font-mono text-sm font-medium text-ink">{resume.filename}</p>
@@ -265,37 +156,66 @@ function ResumeRow({ resume }: { resume: ResumeEntry }) {
             </p>
           </div>
         </div>
-        {resume.active ? (
-          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-trust-strong">
-            Current
-          </span>
-        ) : (
-          <SecondaryButton
-            type="button"
-            onClick={makeActive}
-            disabled={isPending}
-            className="px-3 py-1.5 text-xs"
-          >
-            {isPending ? "Switching…" : "Make current"}
-          </SecondaryButton>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {resume.active && (
+            <span className="font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-trust-strong">Current</span>
+          )}
+          {!resume.active && resume.status === "DONE" && (
+            <SecondaryButton type="button" onClick={() => run(selectResumeAction)} disabled={isPending} className={small}>
+              Make current
+            </SecondaryButton>
+          )}
+          {resume.status === "FAILED" && (
+            <SecondaryButton type="button" onClick={() => run(retryResumeAction)} disabled={isPending} className={small}>
+              Try again
+            </SecondaryButton>
+          )}
+          {confirming ? (
+            <>
+              <SecondaryButton type="button" onClick={() => run(deleteResumeAction)} disabled={isPending} className={`${small} text-danger`}>
+                {isPending ? "Deleting…" : "Delete file and its evidence"}
+              </SecondaryButton>
+              <SecondaryButton type="button" onClick={() => setConfirming(false)} disabled={isPending} className={small}>
+                Keep
+              </SecondaryButton>
+            </>
+          ) : (
+            <SecondaryButton
+              type="button"
+              onClick={() => setConfirming(true)}
+              disabled={isPending}
+              aria-label={`Delete ${resume.filename}`}
+              className={small}
+            >
+              Delete
+            </SecondaryButton>
+          )}
+        </div>
       </div>
       {error && (
         <p role="alert" className="pl-6 text-sm text-danger">
           {error}
         </p>
       )}
-      <div className="flex flex-wrap gap-1.5 pl-6">
-        {resume.extractedSkills.length > 0 ? (
-          resume.extractedSkills.map(({ slug, name }) => (
-            <Pill key={slug} tone="trust">
+      <div className="flex flex-wrap items-center gap-1.5 pl-6" aria-live="polite">
+        {isReading(resume) ? (
+          <span role="status" className="text-sm text-ink-muted motion-safe:animate-pulse">
+            Reading text and matching skills…
+          </span>
+        ) : resume.status === "FAILED" ? (
+          <span className="text-sm text-danger">
+            {resume.error}
+            <span className="ml-2 font-mono text-xs text-ink-muted">Reference {resume.reference}</span>
+          </span>
+        ) : resume.skills.length > 0 ? (
+          resume.skills.map(({ slug, name, impliedBy }) => (
+            <Pill key={slug} tone={impliedBy ? "neutral" : "trust"}>
               {name}
+              {impliedBy && <span className="ml-1 text-ink-muted">via {impliedBy}</span>}
             </Pill>
           ))
         ) : (
-          <span className="text-xs text-ink-muted">
-            No skills from the catalog were found in this file.
-          </span>
+          <span className="text-xs text-ink-muted">No skills from the catalog were found in this file.</span>
         )}
       </div>
     </li>

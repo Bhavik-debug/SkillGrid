@@ -1,4 +1,8 @@
-import { vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, vi } from "vitest";
 
 // Safety guard: these tests TRUNCATE tables, so refuse to run unless the
 // database name says "test". This keeps them away from Neon production.
@@ -15,7 +19,12 @@ if (!dbName.toLowerCase().includes("test")) {
   );
 }
 
+// Required configuration, so the suite needs nothing but a database.
+process.env.AUTH_SECRET ||= "integration-tests-only";
 process.env.ADMIN_EMAILS = "admin@thapar.edu";
+const resumes = mkdtempSync(join(tmpdir(), "skillgrid-test-resumes-"));
+process.env.RESUME_STORAGE_DIR = resumes;
+afterAll(() => rmSync(resumes, { recursive: true, force: true }));
 
 // Current mocked session, set through signInAs() in helpers.ts.
 type TestSession = { user: { id: string; email: string } } | null;
@@ -32,6 +41,9 @@ vi.mock("next/navigation", () => ({
   },
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
+  },
+  unstable_rethrow: (e: unknown) => {
+    if (e instanceof Error && e.message.startsWith("NEXT_")) throw e;
   },
 }));
 

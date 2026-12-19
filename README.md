@@ -18,16 +18,17 @@ feature.
 | Area | What it does |
 |---|---|
 | Skill profiles | Open skill catalog with aliases ("ReactJS" → React), self-ratings, admin-reviewed requests for new skills |
-| Evidence scoring | Per-skill score from GitHub (45), peer ratings (25), resume (20), self (10); verified / supported / claimed status; per-source breakdown and score history |
-| Resume intelligence | PDF text extraction (OCR fallback), catalog matching with provenance (source line, list vs. usage, confidence); user reviews before anything is self-rated |
-| Discovery | Filter developers by skills (all must match), minimum proficiency, availability, interests, hackathon; ranked in SQL |
-| Team formation | Ranked candidates with explanations + greedy weighted max-coverage plan for open seats; members-only |
-| Hackathons | Feed import (Devfolio, Unstop, Devpost) with admin review, search, status filters, keyset pagination, reminders |
-| Teams | Create, list, invite, request to join, accept/decline/cancel, invite expiry, lead hand-over, member removal, leave with automatic lead succession |
-| Notifications | In-app inbox, unread badge, bulk mark-read, per-type in-app/email preferences, optional email (Resend) |
-| Project analysis | Describe an idea → required skills and roles (LLM, validated against the catalog; keyword fallback) |
-| Admin | Skill-request review, hackathon moderation, job queue health with dead-letter retry, audit log |
-| Privacy | Public profiles omit email/files/evidence; JSON export of all personal data |
+| Evidence scoring | Per-skill score from GitHub (45), peer ratings (25), resume (20), self (10); every point links to the evidence row behind it; score history with reasons |
+| Resumes | PDF read by a background job (OCR optional), catalog matching with page and snippet, links and email addresses ignored, several resumes with one active, retry on failure |
+| GitHub | Proves account ownership with OAuth + PKCE, then a background job reads public, non-fork repositories. No token is stored |
+| Peer feedback | Teammates rate each other 1–5 for 30 days after a hackathon. Anonymous to the person rated; two raters are needed to verify a skill |
+| Discovery | Filter developers by skills (all must match), minimum score, availability, interests, hackathon; ranked in SQL, keyset pages |
+| Team formation | Prioritised needs (must / important / nice), ranked candidates with reasons, a greedy plan and, for up to 3 seats, the exact optimum next to it |
+| Hackathons | Feed import (Devfolio, Unstop, Devpost), admin create / edit / hide, search, status filters, reminders in each person's time zone |
+| Teams | Create, list, invite, request to join, accept / decline / cancel, invite expiry, lead hand-over, member removal |
+| Notifications | In-app inbox, unread badge, per-type in-app / email preferences, optional email (Resend) |
+| Admin | Skill requests (approve, merge, reject with a reason), hackathons, members (roles, suspension), feedback comments, job queue, audit log |
+| Privacy | Public profiles omit email, files and evidence snippets; JSON export and self-service account deletion |
 
 ## Engineering highlights
 
@@ -42,64 +43,105 @@ feature.
   reaped when a worker dies, and coalesced by dedupe key.
   ([why not BullMQ](docs/ARCHITECTURE.md#background-jobs))
 - **Explainable, deterministic algorithms.** Evidence scoring and a submodular
-  team-coverage objective with a (1 − 1/e) greedy guarantee. ([details](docs/ALGORITHMS.md))
+  team-coverage objective, with the greedy plan checked against an exact search. ([details](docs/ALGORITHMS.md))
 - **Query performance.** Discovery ranking moved from "load all matches, sort in JS"
-  into a single indexed SQL aggregate: **374 ms → 11.5 ms p50** at 5,000 profiles.
+  into a single indexed SQL aggregate: **180 ms → 11 ms p50** at 2,000 profiles.
 - **API layer.** `/api/v1` with zod validation, a consistent envelope, request ids,
-  CSRF origin checks, per-user rate limits, DB-backed RBAC and an OpenAPI 3.1 document.
+  CSRF origin checks, per-user rate limits, one policy table for permissions and an OpenAPI 3.1
+  document generated from the same schemas that validate requests.
 - **Graceful degradation.** Redis down → cache misses and allowed requests; LLM down →
   keyword extraction; email unconfigured → in-app only; job failures never touch committed data.
 
 ## Tech stack
 
 Next.js 16 (App Router, server actions, route handlers) · TypeScript · PostgreSQL 16 ·
-Prisma 6 · Auth.js v5 (Google, database sessions) · Redis 7 (ioredis) · zod ·
-Vitest · Docker / Docker Compose · GitHub Actions. Optional: OpenRouter (LLM),
+Prisma 6 · Auth.js v5 (Google, database sessions) · Redis 7 (ioredis) · zod 4 ·
+Vitest · Playwright · Docker / Docker Compose · GitHub Actions. Optional: OpenRouter (LLM),
 Resend (email), Vercel Blob (resume storage), OCR.space.
 
-## Quick start (Docker)
+## Try it without any accounts
+
+Needs Node 24 (22.9 or later should work) and Docker.
 
 ```bash
-cp .env.example .env
-# set AUTH_SECRET (openssl rand -base64 32) and GOOGLE_CLIENT_ID/SECRET
-docker compose up --build
+npm install
+cp .env.example .env             # then set AUTH_SECRET (openssl rand -base64 32)
+docker compose up -d postgres
+npm run demo                     # http://localhost:3001/demo
 ```
 
-This starts PostgreSQL, Redis, a one-shot migrate + catalog seed, the web app on
-<http://localhost:3000>, and the job worker. If ports 3000/5432/6379 are taken on your
-machine, set `APP_HOST_PORT`, `POSTGRES_HOST_PORT` or `REDIS_HOST_PORT`. To make yourself an admin, put your
-Google email in `ADMIN_EMAILS` before signing in.
+If port 5432 is taken, add `POSTGRES_HOST_PORT=5433` to `.env` and use the same port in
+`DATABASE_URL`.
 
-Optional demo data (300 developers, 12 hackathons, teams):
+`npm run demo` creates its own database (`skillgrid_demo`), fills it with a made-up
+campus and switches every external integration off. Pick an account on `/demo`:
 
-```bash
-docker compose run --rm worker npx tsx scripts/seed-demo.ts 300 12
-```
+| Account | Shows |
+|---|---|
+| Asha Verma | Leads a team with open seats: recommendations, a join request, feedback to give |
+| Kabir Anand | Has an invitation to accept and a skill request in review |
+| Meera Nair | Evidence from every source, with verified skills |
+| Nova Newcomer | Starts at onboarding |
+| Demo Admin | `/admin`: skill requests, hackathons, members, feedback, job queue |
+
+`npm run demo -- --reset` starts the data over. Demo people and hackathons are flagged in
+the database and labelled on screen, and so is their GitHub evidence. The demo sign-in
+does not exist in production builds, and the server refuses to start there if
+`DEMO_LOGIN` is set.
 
 ## Local development
 
-Requirements: Node 20+, PostgreSQL 14+, optionally Redis.
-
 ```bash
 npm install                      # also runs prisma generate
-cp .env.example .env             # point DATABASE_URL at your database
+cp .env.example .env             # set AUTH_SECRET; DATABASE_URL matches docker compose
+docker compose up -d postgres    # Redis is optional, see REDIS_URL in .env
 npm run db:deploy                # apply migrations
-npm run db:seed                  # skill catalog (idempotent)
+npm run db:seed:catalog          # skill catalog only (safe to repeat, fine for production)
 npm run dev                      # web app on :3000
-npm run worker                   # job worker, in a second terminal
+npm run worker                   # background jobs, in a second terminal
 ```
+
+Signing in needs Google OAuth credentials (redirect URI
+`http://localhost:3000/api/auth/callback/google`). To look around without them, use
+`npm run demo` above, or put the demo campus in this database:
+
+```bash
+npm run db:seed                  # catalog plus demo campus; run it again to start the demo over
+npm run db:seed -- --with-real-users   # the same, in a database that has real accounts
+npm run db:seed:remove           # deletes the demo rows and nothing else
+```
+
+Then set `DEMO_LOGIN=true` in `.env`, restart `npm run dev` and open `/demo`. The seeder only
+writes to a database on this machine, and needs `--with-real-users` when real people are in it,
+because demo people then show up in their search results and recommendations. Running it twice
+gives the same rows as running it once.
+
+To become an admin, put your Google email in `ADMIN_EMAILS` before signing in.
 
 Without a separate worker, jobs still run: a small batch is drained right after
 each request that queued work (`after()`), and `/api/cron/jobs` drains on a schedule.
 
-Creating a new migration after editing `prisma/schema.prisma`:
+After pulling changes, run `npm run db:deploy`, then restart the dev server and the worker.
+Back up a database you care about first:
 
 ```bash
-npx prisma migrate dev --name describe_change
+docker compose exec postgres pg_dump -U skillgrid -Fc skillgrid > skillgrid.dump
 ```
 
+New migration after editing `prisma/schema.prisma`: `npx prisma migrate dev --name describe_change`.
 Partial indexes and CHECK constraints are hand-written SQL appended to a migration
 (Prisma can't express them); CI fails on any drift between migrations and the schema.
+
+## Full stack in Docker
+
+```bash
+cp .env.example .env             # AUTH_SECRET and GOOGLE_CLIENT_ID/SECRET
+docker compose up --build
+```
+
+Starts PostgreSQL, Redis, a one-shot migrate + catalog seed, the web app on
+<http://localhost:3000>, and the job worker. Resumes are kept in a volume both share.
+If ports are taken, set `APP_HOST_PORT`, `POSTGRES_HOST_PORT` or `REDIS_HOST_PORT`.
 
 ## Testing
 
@@ -108,56 +150,66 @@ npm run typecheck                # next typegen + tsc
 npm run lint
 npm test                         # unit tests: pure logic, no database
 npm run test:integration         # needs DATABASE_URL to a database whose name contains "test"
+npm run test:e2e                 # browser tests against a production build
 ```
 
-Integration tests run against real PostgreSQL (they truncate tables, so they refuse
-to run unless the database name contains `test`):
+**Integration tests** empty their tables, so they refuse to run unless the database
+name contains `test`:
 
 ```bash
-docker run -d --name sg-test-pg -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=skillgrid_test -p 55432:5432 postgres:16-alpine
-export DATABASE_URL=postgresql://postgres:pw@localhost:55432/skillgrid_test
-npx prisma migrate deploy && npx prisma db seed
+docker compose exec postgres createdb -U skillgrid skillgrid_test
+export DATABASE_URL=postgresql://skillgrid:skillgrid@localhost:5432/skillgrid_test
+npx prisma migrate deploy && npm run db:seed:catalog
 npm run test:integration
 ```
 
-What they cover: concurrent invites/accepts/joins, DB constraint enforcement, invite
-expiry and sweeps, lead transfer and removal, job queue semantics (SKIP LOCKED,
-backoff, dead-letter, reaping, dedupe, periodic scheduling), the notification outbox
-(atomicity, idempotency, preferences, IDOR), advisory-locked score recomputes and
-history, recommendations (ranking, exclusions, access control), and the HTTP API
-end-to-end (401/403/422/409/429, CSRF, pagination, RBAC bootstrap).
+They cover every `/api/v1` endpoint (signed out, wrong role, cross-site, bad input),
+one member trying to read or change another's data through the API and through server actions,
+races between real transactions (last seat, double invite, double feedback), who is notified
+about what, the job queue, the resume pipeline on generated PDFs, GitHub sync against a fake
+client, the demo seed, and account deletion.
+
+**Browser tests** run Chromium against `next build && next start` on port 3200, with their
+own database (`skillgrid_e2e`, created when missing, emptied on every run). First time:
+`npx playwright install chromium`. Three members and an admin go from onboarding to a
+resume, GitHub, a team, an invitation, feedback and an approved skill request. Other specs use
+the admin console, end invitations and memberships in every possible way, reload each onboarding
+step to catch hydration errors, and check request ids and the security policy. Every page is
+checked at phone and laptop width for overflow, script errors and WCAG A/AA rules (axe), then
+opened again as a member and an admin of the demo campus.
+Google sign-in is not exercised: the tests create the session row Auth.js would. GitHub is a
+local stand-in.
 
 ### Performance
 
 ```bash
 export DATABASE_URL=postgresql://…/skillgrid_bench
-npx prisma migrate deploy && npx prisma db seed
-npx tsx scripts/seed-demo.ts 5000 20
-npx tsx scripts/bench.ts 30
+npx prisma migrate deploy && npm run db:seed:catalog
+npm run bench:seed -- 2000 30
+npm run bench
 ```
 
-Measured locally (PostgreSQL 16 in Docker on a Windows laptop, 5,000 profiles,
-27,454 skill scores, 8,267 teams; 30 runs after warm-up). Numbers are
-environment-specific; rerun on your hardware.
+Measured locally (PostgreSQL 16 in Docker on a Windows laptop, 2,000 profiles,
+10,939 skill scores, 4,959 teams; 30 runs after warm-up). Rerun on your hardware.
 
 | Operation | p50 | p95 |
 |---|---|---|
-| Discovery, no filter | 10.6 ms | 11.4 ms |
-| Discovery, 1 skill (SQL ranking) | 11.5 ms | 14.2 ms |
-| Discovery, 1 skill, *previous implementation* | 374.2 ms | 432.5 ms |
-| Discovery, 2 skills + min score | 14.4 ms | 19.3 ms |
-| Discovery, page 5 | 13.6 ms | 18.0 ms |
-| Open teams (seat check in SQL) | 23.8 ms | 26.9 ms |
-| Team recommendations (pool ≤ 200 + greedy plan) | 34.9 ms | 42.0 ms |
-| Hackathon list, cache cold | 6.0 ms | 6.9 ms |
-| Hackathon list, cache warm | 0.2 ms | 0.3 ms |
+| Discovery, no filter | 9.8 ms | 12.1 ms |
+| Discovery, 1 skill (SQL ranking) | 11.0 ms | 13.6 ms |
+| Discovery, 1 skill, *load all and sort in JS* | 179.5 ms | 192.5 ms |
+| Discovery, 2 skills + min score | 9.7 ms | 11.1 ms |
+| Open teams (seat check in SQL) | 17.3 ms | 23.1 ms |
+| Team recommendations (greedy plan + exact search) | 21.4 ms | 26.9 ms |
+| Hackathon list, cache cold / warm | 4.7 / 0.1 ms | 5.4 / 0.2 ms |
 
 ## Deployment
 
 **Containers (any VM / Kubernetes / Fly / Render):** build the `Dockerfile`; run
 `npx prisma migrate deploy` once per release, then the image with `npm start` (web)
 and `npm run worker` (one or more workers). Set `JOBS_INLINE_DRAIN=off` on web
-instances when workers run. Health check: `GET /api/v1/health`.
+instances when workers run. `GET /api/v1/ready` says whether an instance can serve (the image's
+health check); `GET /api/v1/health` is liveness. Set `BLOB_READ_WRITE_TOKEN`, or put
+`RESUME_STORAGE_DIR` on a disk that the web app and workers share.
 
 **Vercel:** set the environment variables from `.env.example`, run
 `npx prisma migrate deploy` against production before deploying, and keep the crons
@@ -166,24 +218,25 @@ in `vercel.json` (`/api/cron/jobs`, `/api/cron/hackathons`, authenticated with
 work either rely on the post-request drain, use a paid plan for frequent crons, or run
 the worker container elsewhere.
 
-After deploying the `platform_backend` migration, run
-`npx tsx prisma/scripts/backfill-scores.ts` once so existing users get the new
-`verified` flag and score history immediately (otherwise it fills in on their next change).
+When the scoring rules change (`SCORING_VERSION`), the `scores.policy` job recomputes
+everyone who is behind, so no manual backfill is needed.
 
 ## Configuration
 
-See [`.env.example`](.env.example). Only `DATABASE_URL`, `AUTH_SECRET`, `AUTH_URL`
-and Google OAuth credentials are required. Everything else is optional and degrades
-gracefully:
+See [`.env.example`](.env.example), which explains every variable. `DATABASE_URL` and
+`AUTH_SECRET` are required: the server won't start without them. `AUTH_URL` and the Google
+credentials are needed for real sign-in. `ORG_NAME`, `ORG_SHORT_NAME` and
+`ALLOWED_EMAIL_DOMAINS` make the app yours. The rest is optional, and the app logs at
+startup what is switched off:
 
 | Variable | Without it |
 |---|---|
 | `REDIS_URL` | Per-instance memory cache and rate limits |
 | `OPENROUTER_API_KEY` | Project analysis uses keyword matching |
 | `RESEND_API_KEY`, `EMAIL_FROM` | No email; in-app notifications only |
-| `BLOB_READ_WRITE_TOKEN` | Resume upload fails with a clear message |
-| `OCR_SPACE_API_KEY` | Scanned (image-only) PDFs can't be read |
-| `GITHUB_CLIENT_ID/SECRET` | GitHub evidence unavailable |
+| `BLOB_READ_WRITE_TOKEN` | Resumes go to `RESUME_STORAGE_DIR` (`.data/resumes` in development). Production with neither refuses uploads and says so |
+| `OCR_SPACE_API_KEY` | Scanned (image-only) PDFs can't be read; the upload page says so |
+| `GITHUB_CLIENT_ID/SECRET` | "GitHub isn't configured on this server" instead of a Connect button |
 | `CRON_SECRET` | Cron routes refuse all requests |
 
 ## Documentation
@@ -194,13 +247,14 @@ gracefully:
 
 ## Known limitations
 
-- Sign-in is Google-only (by design for a campus deployment; Auth.js supports adding providers).
-- Semantic (embedding) search is not implemented: the catalog-normalised skill graph plus
-  SQL ranking covers discovery well at this scale, and the LLM path handles free-text ideas.
-- Account deletion is not self-service yet (team leadership hand-off on deletion needs a
-  defined policy); data export is available.
-- Resume parsing runs in the request (with a timeout) so users can review results
-  immediately; very large scanned PDFs depend on the OCR provider's limits.
+- Sign-in is Google-only (Auth.js supports adding providers).
+- GitHub evidence covers public repositories the person owns. Private work, organisation
+  repositories and contributions to other people's projects don't count.
+- Scores measure evidence, not ability. GitHub language bytes can be inflated by
+  generated code, and two friends can still rate each other highly.
+- On a small team, people may guess who wrote an unsigned comment.
+- Without Redis, each instance keeps its own rate limits. Use Redis when running more than one.
+- Search is catalog-based. There are no embeddings.
 
 ## Origin and credits
 

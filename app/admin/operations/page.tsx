@@ -3,10 +3,12 @@ import type { Metadata } from "next";
 import { Empty, Eyebrow, SectionCard, StatCard } from "@/app/ui/primitives";
 import { queueStats } from "@/lib/jobs/queue";
 import { prisma } from "@/lib/prisma";
+import { pageAdmin } from "@/lib/server/page";
 
+import { AdminForm } from "../AdminForm";
 import { retryJobAction } from "./actions";
 
-export const metadata: Metadata = { title: "SkillGrid – Operations" };
+export const metadata: Metadata = { title: "Operations" };
 
 const fmt = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "medium" });
 
@@ -17,8 +19,8 @@ function age(ms: number | null): string {
   return `${Math.round(ms / 3_600_000)}h`;
 }
 
-// Access is enforced by app/admin/layout.tsx (404 for non-admins).
 export default async function OperationsPage() {
+  await pageAdmin();
   const [stats, dead, logs, byType] = await Promise.all([
     queueStats(),
     prisma.job.findMany({
@@ -69,12 +71,7 @@ export default async function OperationsPage() {
                   </p>
                   <p className="truncate text-xs text-danger">{j.lastError}</p>
                 </div>
-                <form action={retryJobAction}>
-                  <input type="hidden" name="id" value={j.id} />
-                  <button type="submit" className="rounded-theme-sm border border-border-strong px-2.5 py-1 text-xs font-semibold text-ink hover:bg-surface-alt">
-                    Retry
-                  </button>
-                </form>
+                <AdminForm action={retryJobAction} values={{ id: j.id }} label="Retry" />
               </li>
             ))}
           </ul>
@@ -85,7 +82,7 @@ export default async function OperationsPage() {
         {logs.length === 0 ? (
           <Empty message="Nothing recorded yet." />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" role="region" aria-label="Audit log table" tabIndex={0}>
             <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="text-left text-xs text-ink-muted">

@@ -1,52 +1,42 @@
 import Link from "next/link";
 
 import { PrimaryButton, secondaryButtonClass, buttonBase } from "@/app/ui/primitives";
-import type { TeammateFilters } from "@/lib/discovery-core";
+import { SkillChips, type ChosenSkill } from "@/app/ui/skill-picker/SkillChips";
+import { TEAMMATE_SORTS, TEAMMATE_SORT_LABELS, type TeammateFilters } from "@/lib/discovery-core";
 import {
   AVAILABILITY_LABELS,
   AVAILABILITY_OPTIONS,
   INTEREST_TAGS,
-  labelize,
 } from "@/lib/onboarding-options";
 
 const fieldClass =
   "w-full rounded-theme-md border border-border-strong bg-surface px-3 py-2 text-sm text-ink";
 
 // A plain GET form: every filter lives in the URL, so views can be linked.
-// Skills are typed as catalog slugs (up to 3) rather than using the
-// SkillPicker search, which is built around client-side state and actions.
 export function Filters({
   filters,
+  skills,
   hackathons,
 }: {
   filters: TeammateFilters;
+  skills: ChosenSkill[];
   hackathons: { slug: string; name: string }[];
 }) {
-  const skillValues = [0, 1, 2].map((i) => filters.skills[i] ?? "");
   return (
     <form
       method="get"
       className="grid grid-cols-1 gap-4 rounded-theme-lg border border-border bg-surface p-5 sm:grid-cols-2 lg:grid-cols-4"
     >
-      <fieldset className="flex flex-col gap-2 sm:col-span-2 lg:col-span-4">
-        <legend className="text-xs font-medium text-ink-muted">
-          Skills (catalog slugs, such as react or python; a person must have all of them)
-        </legend>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          {skillValues.map((value, i) => (
-            <input
-              key={i}
-              type="text"
-              name="skill"
-              defaultValue={value}
-              aria-label={`Skill ${i + 1}`}
-              placeholder="Skill slug"
-              maxLength={60}
-              className={fieldClass}
-            />
-          ))}
-        </div>
-      </fieldset>
+      <div className="sm:col-span-2 lg:col-span-4">
+        <SkillChips
+          name="skill"
+          value="slugs"
+          label="Skills"
+          hint="Up to three. People shown have all of them."
+          max={3}
+          initial={skills}
+        />
+      </div>
 
       <label className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
         Interest
@@ -54,7 +44,7 @@ export function Filters({
           <option value="">Any</option>
           {INTEREST_TAGS.map((t) => (
             <option key={t} value={t}>
-              {labelize(t)}
+              {t}
             </option>
           ))}
         </select>
@@ -79,6 +69,28 @@ export function Filters({
           {hackathons.map((h) => (
             <option key={h.slug} value={h.slug}>
               {h.name}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex flex-col gap-1 text-xs font-medium text-ink-muted sm:col-span-1 lg:col-span-2">
+        Minimum score on those skills
+        <select name="minScore" defaultValue={String(filters.minScore)} className={fieldClass}>
+          {[...new Set([0, 20, 40, 60, 80, filters.minScore])].sort((a, b) => a - b).map((n) => (
+            <option key={n} value={n}>
+              {n === 0 ? "Any" : `${n} or more`}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex flex-col gap-1 text-xs font-medium text-ink-muted sm:col-span-1 lg:col-span-2">
+        Sort by
+        <select name="sort" defaultValue={filters.sort} className={fieldClass}>
+          {TEAMMATE_SORTS.map((s) => (
+            <option key={s} value={s}>
+              {TEAMMATE_SORT_LABELS[s]}
             </option>
           ))}
         </select>

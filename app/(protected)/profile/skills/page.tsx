@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getEvidenceSnapshot } from "@/lib/evidence";
 import { listOpenReports } from "@/lib/skill-requests";
 import { getUserSkills } from "@/lib/user-skills";
 import { Eyebrow } from "@/app/ui/primitives";
 import { SkillPicker } from "@/app/ui/skill-picker/SkillPicker";
+import { pageUser } from "@/lib/server/page";
 
 export const metadata: Metadata = {
-  title: "SkillGrid – Your skills",
+  title: "Your skills",
 };
 
 // Post-onboarding skill editing (spec 5.3) -- the same picker onboarding
@@ -18,8 +18,7 @@ export const metadata: Metadata = {
 // suggestions here.
 export default async function ProfileSkillsPage() {
   // The (protected) layout already guarantees a signed-in, onboarded user.
-  const session = (await auth())!;
-  const userId = session.user!.id!;
+  const { id: userId } = await pageUser();
 
   const profile = await prisma.profile.findUnique({ where: { userId }, select: { activeResumeId: true } });
   const [skills, reports, evidence] = await Promise.all([

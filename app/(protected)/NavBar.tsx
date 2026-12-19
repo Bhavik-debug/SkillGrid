@@ -32,8 +32,8 @@ export async function NavBar() {
 
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-nav/95 backdrop-blur">
-      <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-        <div className="flex items-center gap-5">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+        <div className="flex items-center gap-3">
           <Link
             href="/dashboard"
             className="flex items-center gap-2 rounded-theme-sm text-ink"
@@ -42,7 +42,7 @@ export async function NavBar() {
             <CellMark />
             <span className="font-display text-base font-bold tracking-tight">SkillGrid</span>
           </Link>
-          <NavLinks className="hidden sm:block" pendingInvites={pendingInvites} unread={unread} />
+          <NavLinks className="hidden xl:block" pendingInvites={pendingInvites} unread={unread} />
         </div>
 
         {user && (
@@ -59,7 +59,7 @@ export async function NavBar() {
                 await signOut();
               }}
             >
-              <SecondaryButton type="submit" className="px-3 py-1.5 text-xs">
+              <SecondaryButton type="submit" className="whitespace-nowrap px-3 py-1.5 text-xs">
                 Sign out
               </SecondaryButton>
             </form>
@@ -67,8 +67,8 @@ export async function NavBar() {
         )}
       </div>
 
-      {/* Mobile: links get their own row so nothing has to squeeze at 375px. */}
-      <div className="border-t border-border px-2 py-1 sm:hidden">
+      {/* Below xl the links get their own row, so nothing has to squeeze. */}
+      <div className="border-t border-border px-2 py-1 xl:hidden">
         <NavLinks pendingInvites={pendingInvites} unread={unread} />
       </div>
     </header>

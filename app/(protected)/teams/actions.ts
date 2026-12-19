@@ -2,30 +2,36 @@
 
 import { revalidatePath } from "next/cache";
 
-import { auth } from "@/auth";
-import { createTeam, leaveTeam, removeMember, setLookingForTeam, setTeamListing, transferLead } from "@/lib/teams";
+import { kickWorker } from "@/lib/jobs/kick";
+import { teamNeeds } from "@/lib/schemas/domain";
+import type { SessionUser } from "@/lib/server/authz";
+import { userAction } from "@/lib/server/user-action";
+import type { RuleResult } from "@/lib/team-rules";
+import {
+  createTeam,
+  leaveTeam,
+  removeMember,
+  setLookingForTeam,
+  setTeamListing,
+  transferLead,
+  type NeedInput,
+  type RejectedNeed,
+} from "@/lib/teams";
 
-// Server actions behind the hackathon TeamPanel and the /teams page. Each one reads the user from auth() and passes
-// only that id down; ids in the form name the hackathon or team, never the user.
+// Server actions behind the hackathon TeamPanel and the /teams page. The actor is always the
+// session user; ids in the form name the hackathon, team or member, and lib/teams.ts checks
+// what the actor may do with them.
 
-export type TeamActionState = { ok: boolean; message: string } | null;
+export type TeamActionState = {
+  ok: boolean;
+  message: string;
+  /** What was typed, so a failed create doesn't empty the form. */
+  values?: { name: string; description: string; listed: boolean };
+} | null;
 
-const GENERIC_ERROR = "Something went wrong. Please try again.";
-const SIGNED_OUT: TeamActionState = { ok: false, message: "Please sign in again." };
-
-async function sessionUserId(): Promise<string | null> {
-  const session = await auth();
-  return session?.user?.id ?? null;
-}
-
-function field(formData: FormData, name: string): string {
-  return String(formData.get(name) ?? "");
-}
-
+const field = (form: FormData, name: string): string => String(form.get(name) ?? "");
 // A checkbox posts "on" when ticked and nothing when not.
-function checked(formData: FormData, name: string): boolean {
-  return formData.get(name) === "on";
-}
+const checked = (form: FormData, name: string): boolean => form.get(name) === "on";
 
 function revalidate(slug: string) {
   revalidatePath("/hackathons");
@@ -35,99 +41,85 @@ function revalidate(slug: string) {
   if (slug) revalidatePath(`/hackathons/${slug}`);
 }
 
-export async function createTeamAction(_prev: TeamActionState, formData: FormData): Promise<TeamActionState> {
-  const userId = await sessionUserId();
-  if (!userId) return SIGNED_OUT;
-  try {
-    const res = await createTeam(userId, field(formData, "hackathonId"), {
-      name: field(formData, "name"),
-      description: field(formData, "description"),
-      lookingFor: field(formData, "lookingFor").split(","),
-      listed: checked(formData, "listed"),
-    });
-    if (!res.ok) return { ok: false, message: res.error };
-    revalidate(field(formData, "slug"));
-    return { ok: true, message: "Team created." };
-  } catch (err) {
-    console.error("createTeamAction failed:", err);
-    return { ok: false, message: GENERIC_ERROR };
-  }
+type Result = RuleResult & { rejected?: RejectedNeed[] };
+
+async function run(
+  name: string,
+  form: FormData,
+  work: (user: SessionUser) => Promise<Result>,
+  done: string,
+): Promise<{ ok: boolean; message: string }> {
+  const res = await userAction<Result>(name, work, { onboarded: true });
+  if (!res.ok) return { ok: false, message: res.error };
+  revalidate(field(form, "slug"));
+  kickWorker();
+  const left = "rejected" in res ? (res.rejected ?? []) : [];
+  const note = left.length > 0 ? ` Left out: ${left.map((r) => `${r.text} (${r.reason})`).join(", ")}.` : "";
+  return { ok: true, message: done + note };
 }
 
-export async function setLookingForTeamAction(_prev: TeamActionState, formData: FormData): Promise<TeamActionState> {
-  const userId = await sessionUserId();
-  if (!userId) return SIGNED_OUT;
-  const looking = field(formData, "looking") === "true";
+/** The skill picker posts JSON; null means the field was tampered with or malformed. */
+function needsFrom(form: FormData): NeedInput[] | null {
+  const raw = field(form, "lookingFor");
+  if (!raw) return [];
   try {
-    const res = await setLookingForTeam(userId, field(formData, "hackathonId"), looking);
-    if (!res.ok) return { ok: false, message: res.error };
-    revalidate(field(formData, "slug"));
-    return { ok: true, message: looking ? "You're listed as looking for a team." : "You're no longer listed." };
-  } catch (err) {
-    console.error("setLookingForTeamAction failed:", err);
-    return { ok: false, message: GENERIC_ERROR };
+    const parsed = teamNeeds.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
   }
 }
+const BAD_NEEDS: RuleResult = { ok: false, error: "Pick the skills you need from the list." };
 
-export async function leaveTeamAction(_prev: TeamActionState, formData: FormData): Promise<TeamActionState> {
-  const userId = await sessionUserId();
-  if (!userId) return SIGNED_OUT;
-  try {
-    const res = await leaveTeam(userId, field(formData, "teamId"));
-    if (!res.ok) return { ok: false, message: res.error };
-    revalidate(field(formData, "slug"));
-    return { ok: true, message: "You left the team." };
-  } catch (err) {
-    console.error("leaveTeamAction failed:", err);
-    return { ok: false, message: GENERIC_ERROR };
-  }
+export async function createTeamAction(_prev: TeamActionState, form: FormData): Promise<TeamActionState> {
+  const values = { name: field(form, "name"), description: field(form, "description"), listed: checked(form, "listed") };
+  const state = await run(
+    "team.create",
+    form,
+    async (user) => {
+      const lookingFor = needsFrom(form);
+      return lookingFor ? createTeam(user.id, field(form, "hackathonId"), { ...values, lookingFor }) : BAD_NEEDS;
+    },
+    "Team created.",
+  );
+  return state.ok ? state : { ...state, values };
 }
 
-export async function setTeamListingAction(_prev: TeamActionState, formData: FormData): Promise<TeamActionState> {
-  const userId = await sessionUserId();
-  if (!userId) return SIGNED_OUT;
-  const listed = checked(formData, "listed");
-  try {
-    const res = await setTeamListing(userId, field(formData, "teamId"), {
-      listed,
-      description: field(formData, "description"),
-      lookingFor: field(formData, "lookingFor").split(","),
-    });
-    if (!res.ok) return { ok: false, message: res.error };
-    revalidate(field(formData, "slug"));
-    return { ok: true, message: listed ? "Your team is listed in Find a team." : "Your team is no longer listed." };
-  } catch (err) {
-    console.error("setTeamListingAction failed:", err);
-    return { ok: false, message: GENERIC_ERROR };
-  }
+export async function setLookingForTeamAction(_prev: TeamActionState, form: FormData): Promise<TeamActionState> {
+  const looking = field(form, "looking") === "true";
+  return run(
+    "team.looking",
+    form,
+    (user) => setLookingForTeam(user.id, field(form, "hackathonId"), looking),
+    looking ? "You're listed as looking for a team." : "You're no longer listed.",
+  );
+}
+
+export async function leaveTeamAction(_prev: TeamActionState, form: FormData): Promise<TeamActionState> {
+  return run("team.leave", form, (user) => leaveTeam(user.id, field(form, "teamId")), "You left the team.");
+}
+
+export async function setTeamListingAction(_prev: TeamActionState, form: FormData): Promise<TeamActionState> {
+  const listed = checked(form, "listed");
+  return run(
+    "team.listing",
+    form,
+    async (user) => {
+      const lookingFor = needsFrom(form);
+      return lookingFor
+        ? setTeamListing(user.id, field(form, "teamId"), { listed, description: field(form, "description"), lookingFor })
+        : BAD_NEEDS;
+    },
+    listed ? "Your team is listed in Find a team." : "Your team is no longer listed.",
+  );
 }
 
 /** The lead hands the lead role to a member. Form fields: teamId, userId, slug. */
-export async function transferLeadAction(_prev: TeamActionState, formData: FormData): Promise<TeamActionState> {
-  const userId = await sessionUserId();
-  if (!userId) return SIGNED_OUT;
-  try {
-    const res = await transferLead(userId, field(formData, "teamId"), field(formData, "userId"));
-    if (!res.ok) return { ok: false, message: res.error };
-    revalidate(field(formData, "slug"));
-    return { ok: true, message: "Lead handed over." };
-  } catch (err) {
-    console.error("transferLeadAction failed:", err);
-    return { ok: false, message: GENERIC_ERROR };
-  }
+export async function transferLeadAction(_prev: TeamActionState, form: FormData): Promise<TeamActionState> {
+  return run("team.transfer_lead", form, (user) => transferLead(user.id, field(form, "teamId"), field(form, "userId")), "Lead handed over.");
 }
 
 /** The lead removes a member. Form fields: teamId, userId, slug. */
-export async function removeMemberAction(_prev: TeamActionState, formData: FormData): Promise<TeamActionState> {
-  const userId = await sessionUserId();
-  if (!userId) return SIGNED_OUT;
-  try {
-    const res = await removeMember(userId, field(formData, "teamId"), field(formData, "userId"));
-    if (!res.ok) return { ok: false, message: res.error };
-    revalidate(field(formData, "slug"));
-    return { ok: true, message: "Member removed." };
-  } catch (err) {
-    console.error("removeMemberAction failed:", err);
-    return { ok: false, message: GENERIC_ERROR };
-  }
+export async function removeMemberAction(_prev: TeamActionState, form: FormData): Promise<TeamActionState> {
+  return run("team.remove_member", form, (user) => removeMember(user.id, field(form, "teamId"), field(form, "userId")), "Member removed.");
 }

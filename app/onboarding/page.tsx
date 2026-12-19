@@ -1,29 +1,34 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
-import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { githubErrorText } from "@/app/ui/ConnectGithubButton";
+import { githubConfigured, integrations } from "@/lib/config";
+import { getGithubStatus } from "@/lib/github";
+import { listResumes } from "@/lib/resumes";
+import { getSessionUser } from "@/lib/server/authz";
 import { listOpenReports } from "@/lib/skill-requests";
 import { getUserSkills } from "@/lib/user-skills";
 
 import { OnboardingWizard } from "./OnboardingWizard";
 
-export default async function OnboardingPage() {
-  const session = await auth();
-  if (!session?.user?.id) {
-    redirect("/");
-  }
+export const metadata: Metadata = { title: "Set up your profile" };
 
-  const profile = await prisma.profile.findUnique({
-    where: { userId: session.user.id },
-  });
-
-  if (profile?.onboardingCompletedAt) {
-    redirect("/dashboard");
-  }
+export default async function OnboardingPage({ searchParams }: PageProps<"/onboarding">) {
+  const user = await getSessionUser();
+  if (!user) redirect("/");
+  if (user.onboarded) redirect("/dashboard");
 
   // Skills save as they're picked (spec 5.2), so a returning user who
   // abandoned onboarding gets their earlier picks back.
-  const [skills, reports] = await Promise.all([getUserSkills(session.user.id), listOpenReports(session.user.id)]);
+  const userId = user.id;
+  const [skills, reports, resumes, github, query] = await Promise.all([
+    getUserSkills(userId),
+    listOpenReports(userId),
+    listResumes(userId),
+    getGithubStatus(userId),
+    searchParams,
+  ]);
+  const githubError = query.github === "error" ? githubErrorText(String(query.reason)) : null;
 
   return (
     <div className="bg-graph flex min-h-full flex-1 flex-col">
@@ -42,7 +47,15 @@ export default async function OnboardingPage() {
       </header>
 
       <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-8 sm:px-6 sm:py-12">
-        <OnboardingWizard userId={session.user.id} initialSkills={{ skills, reports }} />
+        <OnboardingWizard
+          userId={userId}
+          initialSkills={{ skills, reports }}
+          resumes={resumes}
+          github={github}
+          githubConfigured={githubConfigured()}
+          ocr={integrations().ocr}
+          githubError={githubError}
+        />
       </main>
 
       <footer className="mx-auto w-full max-w-2xl px-4 pb-8 sm:px-6">

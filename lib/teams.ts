@@ -3,7 +3,9 @@ import { Prisma } from "@prisma/client";
 import { audit } from "@/lib/audit";
 import { kickWorker } from "@/lib/jobs/kick";
 import { notify } from "@/lib/notifications";
+import { can } from "@/lib/policy";
 import { prisma } from "@/lib/prisma";
+import { loadActor } from "@/lib/server/actor";
 import { findSkillByText, isUniqueViolation } from "@/lib/skill-catalog";
 import {
   canAccept,
@@ -79,15 +81,31 @@ export function openInviteWhere(now = new Date()): Prisma.TeamInviteWhereInput {
   return { status: "PENDING", OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] };
 }
 
-/** Resolves free-text skills against the catalog: unknown text is dropped, duplicates removed, at most 5 kept. */
-export async function resolveLookingFor(texts: readonly string[]): Promise<string[]> {
+/** A skill the team wants: text or a slug, optionally with a priority (3 must have, 2 important, 1 nice). */
+export type NeedInput = string | { slug: string; priority?: number };
+export type RejectedNeed = { text: string; reason: "not in the skill catalog" | `over the limit of ${number}` };
+
+/** Resolves what a team is looking for against the catalog and says which entries were left out, and why. */
+export async function resolveNeeds(
+  inputs: readonly NeedInput[],
+): Promise<{ slugs: string[]; weights: Record<string, number>; rejected: RejectedNeed[] }> {
   const slugs: string[] = [];
-  for (const text of texts) {
-    if (slugs.length >= MAX_LOOKING_FOR) break;
+  const weights: Record<string, number> = {};
+  const rejected: RejectedNeed[] = [];
+  for (const input of inputs) {
+    const text = (typeof input === "string" ? input : input.slug).trim();
+    if (!text) continue;
     const skill = await findSkillByText(text);
-    if (skill && !slugs.includes(skill.slug)) slugs.push(skill.slug);
+    if (!skill) rejected.push({ text, reason: "not in the skill catalog" });
+    else if (slugs.includes(skill.slug)) continue;
+    else if (slugs.length >= MAX_LOOKING_FOR) rejected.push({ text: skill.name, reason: `over the limit of ${MAX_LOOKING_FOR}` });
+    else {
+      slugs.push(skill.slug);
+      const priority = typeof input === "string" ? undefined : input.priority;
+      if (priority === 1 || priority === 3) weights[skill.slug] = priority;
+    }
   }
-  return slugs;
+  return { slugs, weights, rejected };
 }
 
 /** Trimmed description, null when blank, or an error when too long. */
@@ -106,8 +124,8 @@ function cleanDescription(text: string | undefined): { ok: true; value: string |
 export async function createTeam(
   userId: string,
   hackathonId: string,
-  input: { name: string; description?: string; lookingFor: string[]; listed?: boolean },
-): Promise<{ ok: true; teamId: string } | { ok: false; error: string }> {
+  input: { name: string; description?: string; lookingFor: readonly NeedInput[]; listed?: boolean },
+): Promise<{ ok: true; teamId: string; rejected?: RejectedNeed[] } | { ok: false; error: string }> {
   const name = input.name.trim().replace(/\s+/g, " ");
   if (name.length < NAME_MIN || name.length > NAME_MAX) {
     return fail(`The team name must be ${NAME_MIN} to ${NAME_MAX} characters.`);
@@ -116,7 +134,7 @@ export async function createTeam(
   if (!cleaned.ok) return cleaned;
   const description = cleaned.value;
   const listed = input.listed ?? false;
-  const lookingFor = await resolveLookingFor(input.lookingFor);
+  const { slugs: lookingFor, weights: skillWeights, rejected } = await resolveNeeds(input.lookingFor);
 
   try {
     return await prisma.$transaction(async (tx) => {
@@ -139,7 +157,7 @@ export async function createTeam(
       if (clash) return fail("A team with that name already exists in this hackathon.");
 
       const team = await tx.team.create({
-        data: { hackathonId: hackathon.id, name, description, lookingFor, listed, createdById: userId },
+        data: { hackathonId: hackathon.id, name, description, lookingFor, skillWeights, listed, createdById: userId },
         select: { id: true, hackathonId: true },
       });
       // hackathonId comes from the team row just written, never from the caller.
@@ -155,7 +173,7 @@ export async function createTeam(
         data: { status: "CANCELLED", respondedAt: new Date() },
       });
       await audit(tx, { actorId: userId, action: "team.created", entityType: "team", entityId: team.id, metadata: { name } });
-      return { ok: true as const, teamId: team.id };
+      return { ok: true as const, teamId: team.id, ...(rejected.length ? { rejected } : {}) };
     });
   } catch (err) {
     // A concurrent create by the same user, or the same name, lost the race on a unique index.
@@ -174,11 +192,11 @@ export async function createTeam(
 export async function setTeamListing(
   userId: string,
   teamId: string,
-  input: { listed: boolean; description?: string; lookingFor: string[] },
-): Promise<RuleResult> {
+  input: { listed: boolean; description?: string; lookingFor: readonly NeedInput[] },
+): Promise<{ ok: true; rejected?: RejectedNeed[] } | { ok: false; error: string }> {
   const cleaned = cleanDescription(input.description);
   if (!cleaned.ok) return cleaned;
-  const lookingFor = await resolveLookingFor(input.lookingFor);
+  const { slugs: lookingFor, weights: skillWeights, rejected } = await resolveNeeds(input.lookingFor);
   return prisma.$transaction(async (tx) => {
     const team = await lockTeam(tx, teamId);
     if (!team) return fail(NO_TEAM);
@@ -190,9 +208,9 @@ export async function setTeamListing(
     if (!rule.ok) return rule;
     await tx.team.update({
       where: { id: team.id },
-      data: { listed: input.listed, description: cleaned.value, lookingFor },
+      data: { listed: input.listed, description: cleaned.value, lookingFor, skillWeights },
     });
-    return { ok: true };
+    return { ok: true as const, ...(rejected.length ? { rejected } : {}) };
   });
 }
 
@@ -357,7 +375,7 @@ export async function removeMember(actorId: string, teamId: string, targetId: st
  * The one-team-per-hackathon unique index is enforced with ON CONFLICT DO NOTHING: a thrown P2002
  * would abort the caller's whole Postgres transaction, so a conflict is reported as a RuleResult.
  */
-export async function acceptInTransaction(tx: Tx, inviteId: string, actorMayRespond: boolean): Promise<RuleResult> {
+export async function acceptInTransaction(tx: Tx, inviteId: string, actorMayRespond: boolean, actorId: string | null = null): Promise<RuleResult> {
   const first = await tx.teamInvite.findUnique({ where: { id: inviteId }, select: { teamId: true } });
   if (!first) return fail("That invite no longer exists.");
   const team = await lockTeam(tx, first.teamId);
@@ -412,7 +430,7 @@ export async function acceptInTransaction(tx: Tx, inviteId: string, actorMayResp
   });
 
   await audit(tx, {
-    actorId: null,
+    actorId,
     action: invite.kind === "INVITE" ? "invite.accepted" : "request.accepted",
     entityType: "invite",
     entityId: inviteId,
@@ -500,6 +518,7 @@ export type HackathonView = {
     role: "LEAD" | "MEMBER";
     description: string | null;
     lookingFor: string[];
+    skillWeights: unknown; // { slug: 1|3 }, see weightsFromJson
     listed: boolean;
     members: TeamMemberView[];
     pendingRequests: number; // join requests waiting on the lead; 0 for members
@@ -528,6 +547,7 @@ export async function getHackathonView(userId: string, slug: string): Promise<Ha
             name: true,
             description: true,
             lookingFor: true,
+            skillWeights: true,
             listed: true,
             members: MEMBER_SELECT,
             _count: { select: { invites: { where: { kind: "REQUEST", ...openInviteWhere() } } } },
@@ -548,6 +568,7 @@ export async function getHackathonView(userId: string, slug: string): Promise<Ha
         role: membership.role,
         description: membership.team.description,
         lookingFor: membership.team.lookingFor,
+        skillWeights: membership.team.skillWeights,
         listed: membership.team.listed,
         members: membership.team.members.map(toMemberView),
         pendingRequests: membership.role === "LEAD" ? membership.team._count.invites : 0,
@@ -575,22 +596,24 @@ const NO_INVITE = "That invite no longer exists.";
 const CANT_RESPOND = "You can't respond to this one.";
 
 type Db = Tx | typeof prisma;
-type InviteFacts = { kind: "INVITE" | "REQUEST"; userId: string; teamId: string };
+type InviteFacts = { kind: "INVITE" | "REQUEST"; userId: string; teamId: string; createdById: string };
 
 async function isOnboarded(db: Db, userId: string): Promise<boolean> {
   const profile = await db.profile.findUnique({ where: { userId }, select: { onboardingCompletedAt: true } });
   return profile?.onboardingCompletedAt != null;
 }
 
+async function leadOf(db: Db, teamId: string): Promise<string | null> {
+  return (await db.teamMember.findFirst({ where: { teamId, role: "LEAD" }, select: { userId: true } }))?.userId ?? null;
+}
+
 async function isLead(db: Db, teamId: string, userId: string): Promise<boolean> {
-  const row = await db.teamMember.findUnique({ where: { teamId_userId: { teamId, userId } }, select: { role: true } });
-  return row?.role === "LEAD";
+  return can(await loadActor(db, userId), "team.manage", { leadId: await leadOf(db, teamId), memberIds: [] }).ok;
 }
 
 /** INVITE: only the invitee may answer. REQUEST: only the team's current lead may answer. */
 async function mayRespond(db: Db, invite: InviteFacts, actorId: string): Promise<boolean> {
-  if (invite.kind === "INVITE") return invite.userId === actorId;
-  return isLead(db, invite.teamId, actorId);
+  return can(await loadActor(db, actorId), "invite.answer", { ...invite, teamLeadId: await leadOf(db, invite.teamId) }).ok;
 }
 
 /** Any PENDING row for (team, user), of either kind. */
@@ -608,6 +631,8 @@ export async function inviteToTeam(actorId: string, teamId: string, targetId: st
     const team = await lockTeam(tx, teamId);
     if (!team) return fail(NO_TEAM);
     const now = new Date();
+    const target = await loadActor(tx, targetId);
+    if (!target || target.suspended) return fail("That person doesn't exist.");
     await expireStaleFor(tx, { teamId: team.id, userId: targetId }, now);
     const [size, actorIsLead, targetRow, pendingExists] = await Promise.all([
       tx.teamMember.count({ where: { teamId: team.id } }),
@@ -627,7 +652,7 @@ export async function inviteToTeam(actorId: string, teamId: string, targetId: st
       targetIsSelf: targetId === actorId,
     });
     if (!rule.ok) return rule;
-    if (!(await isOnboarded(tx, targetId))) {
+    if (!target.onboarded) {
       return fail("You can only invite people who have finished setting up their profile.");
     }
     const created = await tx.teamInvite.create({
@@ -718,19 +743,19 @@ export async function acceptInvite(actorId: string, inviteId: string): Promise<R
   return prisma.$transaction(async (tx) => {
     const invite = await tx.teamInvite.findUnique({
       where: { id: inviteId },
-      select: { kind: true, userId: true, teamId: true },
+      select: { kind: true, userId: true, teamId: true, createdById: true },
     });
     if (!invite) return fail(NO_INVITE);
     if (!(await lockTeam(tx, invite.teamId))) return fail(NO_TEAM);
     const actorMayRespond = await mayRespond(tx, invite, actorId);
-    return acceptInTransaction(tx, inviteId, actorMayRespond);
+    return acceptInTransaction(tx, inviteId, actorMayRespond, actorId);
   }).then(afterWrite);
 }
 
 export async function declineInvite(actorId: string, inviteId: string): Promise<RuleResult> {
   const invite = await prisma.teamInvite.findUnique({
     where: { id: inviteId },
-    select: { kind: true, userId: true, teamId: true },
+    select: { kind: true, userId: true, teamId: true, createdById: true },
   });
   if (!invite) return fail(NO_INVITE);
   if (!(await mayRespond(prisma, invite, actorId))) return fail(CANT_RESPOND);
@@ -761,12 +786,17 @@ export async function declineInvite(actorId: string, inviteId: string): Promise<
 }
 
 export async function cancelInvite(actorId: string, inviteId: string): Promise<RuleResult> {
-  const invite = await prisma.teamInvite.findUnique({ where: { id: inviteId }, select: { createdById: true } });
+  const invite = await prisma.teamInvite.findUnique({
+    where: { id: inviteId },
+    select: { createdById: true, kind: true, userId: true, teamId: true },
+  });
   if (!invite) return fail(NO_INVITE);
-  if (invite.createdById !== actorId) return fail("Only the person who sent this can cancel it.");
+  // The current lead may withdraw an invite an earlier lead sent.
+  const facts = { ...invite, teamLeadId: await leadOf(prisma, invite.teamId) };
+  if (!can(await loadActor(prisma, actorId), "invite.cancel", facts).ok) return fail("Only the person who sent this can cancel it.");
   return prisma.$transaction(async (tx) => {
     const { count } = await tx.teamInvite.updateMany({
-      where: { id: inviteId, createdById: actorId, status: "PENDING" },
+      where: { id: inviteId, status: "PENDING" },
       data: { status: "CANCELLED", respondedAt: new Date() },
     });
     if (count !== 1) return fail(NOT_OPEN);
@@ -974,6 +1004,7 @@ export type MyTeamRow = {
   name: string;
   description: string | null;
   lookingFor: string[]; // skill slugs
+  skillWeights: unknown; // { slug: 1|3 }
   listed: boolean;
   role: "LEAD" | "MEMBER";
   members: TeamMemberView[];
@@ -997,6 +1028,7 @@ export async function listMyTeams(userId: string, now = new Date()): Promise<MyT
           name: true,
           description: true,
           lookingFor: true,
+          skillWeights: true,
           listed: true,
           members: MEMBER_SELECT,
           _count: { select: { invites: { where: { kind: "REQUEST", ...openInviteWhere() } } } },
@@ -1012,6 +1044,7 @@ export async function listMyTeams(userId: string, now = new Date()): Promise<MyT
       name: r.team.name,
       description: r.team.description,
       lookingFor: r.team.lookingFor,
+      skillWeights: r.team.skillWeights,
       listed: r.team.listed,
       role: r.role,
       members: r.team.members.map(toMemberView),

@@ -4,7 +4,7 @@ import {
   buildSkillGrid,
   githubSkillsFromPayload,
   peerSkillsFromPayload,
-  resumeSkillsFromPayload,
+  resumeEvidenceFromPayload,
   type SkillGrid,
 } from "@/lib/skill-grid";
 import type { EvidenceSnapshot } from "@/lib/skill-suggestions";
@@ -17,8 +17,8 @@ export type EvidenceStatus = {
 };
 
 // Shared by dashboard and profile pages, which both only need two booleans:
-// whether a resume exists, and whether the (single, replaced-not-accumulated
-// -- see app/api/github/callback) GitHub record is verified. Queried as two
+// whether a resume was read successfully, and whether a GitHub account is
+// connected. Queried as two
 // targeted lookups rather than fetching every EvidenceRecord's full payload,
 // since a user can accumulate several resume records over time and their
 // extracted-skills payloads aren't needed here.
@@ -28,35 +28,32 @@ export async function getEvidenceStatus(userId: string): Promise<EvidenceStatus>
       where: { userId, source: "RESUME" },
       select: { id: true },
     }),
-    prisma.evidenceRecord.findFirst({
-      where: { userId, source: "GITHUB" },
-      select: { payload: true },
-    }),
+    prisma.githubConnection.findUnique({ where: { userId }, select: { userId: true } }),
   ]);
 
-  return {
-    resumeUploaded: resume !== null,
-    githubConnected: (github?.payload as { verified?: boolean } | undefined)?.verified === true,
-  };
+  return { resumeUploaded: resume !== null, githubConnected: github !== null };
 }
 
 // The resume a user's evidence reads from: the active one, falling back to
 // the latest upload (e.g. records from before activeResumeId existed).
 // Scoped to userId, so a client-supplied id can't read someone else's.
-export async function findActiveResumePayload(userId: string, activeResumeId: string | null): Promise<unknown> {
+export async function findActiveResume(userId: string, activeResumeId: string | null): Promise<{ id: string; payload: unknown } | null> {
   if (activeResumeId) {
     const active = await prisma.evidenceRecord.findFirst({
       where: { id: activeResumeId, userId, source: "RESUME" },
-      select: { payload: true },
+      select: { id: true, payload: true },
     });
-    if (active) return active.payload;
+    if (active) return active;
   }
-  const latest = await prisma.evidenceRecord.findFirst({
+  return prisma.evidenceRecord.findFirst({
     where: { userId, source: "RESUME" },
     orderBy: { createdAt: "desc" },
-    select: { payload: true },
+    select: { id: true, payload: true },
   });
-  return latest?.payload ?? null;
+}
+
+export async function findActiveResumePayload(userId: string, activeResumeId: string | null): Promise<unknown> {
+  return (await findActiveResume(userId, activeResumeId))?.payload ?? null;
 }
 
 export async function findGithubPayload(userId: string): Promise<unknown> {
@@ -86,11 +83,11 @@ export async function loadSkillGrid(
     findGithubPayload(userId),
     findPeerPayload(userId),
   ]);
-  const resumeSkills = resumeSkillsFromPayload(resumePayload);
+  const resumeSkills = resumeEvidenceFromPayload(resumePayload);
   const githubSkills = githubSkillsFromPayload(githubPayload);
   const peerSkills = peerSkillsFromPayload(peerPayload);
   const skillNames = await findSkillNames([
-    ...new Set([...resumeSkills, ...githubSkills.map((s) => s.slug), ...peerSkills.map((s) => s.slug)]),
+    ...new Set([...resumeSkills.flatMap((s) => [s.slug, s.impliedBy ?? s.slug]), ...githubSkills.map((s) => s.slug), ...peerSkills.map((s) => s.slug)]),
   ]);
   return {
     userSkills,
@@ -108,12 +105,12 @@ export async function getEvidenceSnapshot(userId: string, resumeEvidenceId: stri
     findActiveResumePayload(userId, resumeEvidenceId),
     findGithubPayload(userId),
   ]);
-  const resume = resumeSkillsFromPayload(resumePayload);
+  const resume = resumeEvidenceFromPayload(resumePayload);
   const github = githubSkillsFromPayload(githubPayload);
-  const names = await findSkillNames([...new Set([...resume, ...github.map((g) => g.slug)])]);
+  const names = await findSkillNames([...new Set([...resume.flatMap((s) => [s.slug, s.impliedBy ?? s.slug]), ...github.map((g) => g.slug)])]);
   return {
     github: github.filter((g) => names.has(g.slug)),
-    resume: resume.filter((slug) => names.has(slug)),
+    resume: resume.filter((s) => names.has(s.slug)),
     names: Object.fromEntries(names),
   };
 }

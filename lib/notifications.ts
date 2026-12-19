@@ -4,6 +4,7 @@
 import { Prisma, type NotificationType } from "@prisma/client";
 
 import { enqueue, type Db } from "@/lib/jobs/queue";
+import { localiseTimes } from "@/lib/local-time";
 import {
   NOTIFICATION_TYPES,
   defaultPreference,
@@ -34,7 +35,7 @@ export async function notify(db: Db, payload: NotificationPayload): Promise<void
 export async function deliverNotification(raw: unknown): Promise<"delivered" | "muted" | "duplicate" | "no-user"> {
   const p = notificationPayloadSchema.parse(raw);
   const [user, pref] = await Promise.all([
-    prisma.user.findUnique({ where: { id: p.userId }, select: { id: true } }),
+    prisma.user.findUnique({ where: { id: p.userId }, select: { id: true, profile: { select: { timeZone: true } } } }),
     prisma.notificationPreference.findUnique({ where: { userId_type: { userId: p.userId, type: p.type } } }),
   ]);
   if (!user) return "no-user";
@@ -62,7 +63,7 @@ export async function deliverNotification(raw: unknown): Promise<"delivered" | "
     await enqueue(
       prisma,
       "email.send",
-      { userId: p.userId, subject: p.title, text: `${p.body}${p.link ? `\n\n${process.env.AUTH_URL ?? ""}${p.link}` : ""}` },
+      { userId: p.userId, subject: p.title, text: `${localiseTimes(p.body, user.profile?.timeZone)}${p.link ? `\n\n${process.env.AUTH_URL ?? ""}${p.link}` : ""}` },
       { dedupeKey: p.dedupeKey ? `email:${p.dedupeKey}` : undefined },
     );
   }
@@ -73,6 +74,7 @@ export type NotificationView = {
   id: string;
   type: NotificationType;
   title: string;
+  /** May contain ISO timestamps: see lib/local-time.ts. */
   body: string;
   link: string | null;
   readAt: Date | null;

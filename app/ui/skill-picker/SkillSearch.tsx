@@ -16,10 +16,17 @@ export function SkillSearch({
   ownedSlugs,
   onAdd,
   onReport,
+  label = "Search skills",
+  placeholder = "e.g. Rust, Django, Figma",
+  disabled = false,
 }: {
   ownedSlugs: ReadonlySet<string>;
   onAdd: (skill: { slug: string; name: string }) => void;
-  onReport: ReportHandler;
+  /** Offers "report it" when nothing matches. Left out where a missing skill can't be used anyway. */
+  onReport?: ReportHandler;
+  label?: string;
+  placeholder?: string;
+  disabled?: boolean;
 }) {
   const inputId = useId();
   const listId = useId();
@@ -87,7 +94,7 @@ export function SkillSearch({
   return (
     <div>
       <label htmlFor={inputId} className="text-sm font-medium text-ink">
-        Search skills
+        {label}
       </label>
       <input
         id={inputId}
@@ -100,14 +107,15 @@ export function SkillSearch({
         autoComplete="off"
         value={query}
         maxLength={MAX_SKILL_NAME_LENGTH}
-        placeholder="e.g. Rust, Django, Figma"
+        placeholder={placeholder}
+        disabled={disabled}
         onChange={(e) => {
           setQuery(e.target.value);
           setActive(0);
           setReporting(false);
         }}
         onKeyDown={onKeyDown}
-        className="mt-1.5 w-full rounded-theme-md border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus:border-trust focus:outline-none focus:ring-2 focus:ring-trust/25"
+        className="mt-1.5 w-full rounded-theme-md border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted/70 focus:border-trust focus:outline-none focus:ring-2 focus:ring-trust/25 disabled:cursor-not-allowed disabled:opacity-50"
       />
 
       <ul
@@ -164,7 +172,7 @@ export function SkillSearch({
                 ))}
               </div>
             )}
-            {reporting ? (
+            {onReport && (reporting ? (
               <ReportSkillForm rawName={trimmed} onReport={onReport} onDone={reset} onCancel={() => setReporting(false)} />
             ) : (
               <button
@@ -174,7 +182,7 @@ export function SkillSearch({
               >
                 Can&apos;t find it? Report &ldquo;{trimmed}&rdquo;
               </button>
-            )}
+            ))}
           </div>
         )}
       </div>

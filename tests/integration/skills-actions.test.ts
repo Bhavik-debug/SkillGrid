@@ -51,9 +51,9 @@ describe("skill actions", () => {
     expect(row.level).toBe("INTERMEDIATE");
   });
 
-  it("throws when signed out", async () => {
+  it("refuses a signed-out caller with an answer the page can show", async () => {
     signInAs(null);
-    await expect(addUserSkillAction("react", "BEGINNER")).rejects.toThrow("Not signed in");
+    expect(await addUserSkillAction("react", "BEGINNER")).toMatchObject({ ok: false, code: "UNAUTHENTICATED" });
     expect(await prisma.userSkill.count()).toBe(0);
   });
 

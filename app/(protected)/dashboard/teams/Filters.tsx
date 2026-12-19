@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { PrimaryButton, secondaryButtonClass, buttonBase } from "@/app/ui/primitives";
+import { SkillChips, type ChosenSkill } from "@/app/ui/skill-picker/SkillChips";
 import type { TeamFilters } from "@/lib/discovery-core";
 
 const fieldClass =
@@ -9,9 +10,11 @@ const fieldClass =
 // A plain GET form, like the teammates one: every filter lives in the URL.
 export function Filters({
   filters,
+  skill,
   hackathons,
 }: {
   filters: TeamFilters;
+  skill: ChosenSkill | null;
   hackathons: { slug: string; name: string }[];
 }) {
   return (
@@ -31,17 +34,7 @@ export function Filters({
         </select>
       </label>
 
-      <label className="flex flex-col gap-1 text-xs font-medium text-ink-muted">
-        Looking for (catalog slug, such as react or python)
-        <input
-          type="text"
-          name="skill"
-          defaultValue={filters.skill ?? ""}
-          placeholder="Skill slug"
-          maxLength={60}
-          className={fieldClass}
-        />
-      </label>
+      <SkillChips name="skill" value="slugs" label="Looking for" max={1} initial={skill ? [skill] : []} />
 
       <div className="flex gap-2 sm:col-span-2">
         <PrimaryButton type="submit" className="px-4 py-2 text-xs">

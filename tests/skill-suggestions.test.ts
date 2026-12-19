@@ -8,7 +8,7 @@ const EVIDENCE: EvidenceSnapshot = {
     { slug: "rust", level: 3 },
     { slug: "go", level: 2 },
   ],
-  resume: ["react", "python", "unknown"],
+  resume: [{ slug: "react" }, { slug: "python" }, { slug: "unknown" }],
   names: { react: "React", rust: "Rust", python: "Python", go: "Go" },
 };
 
@@ -19,6 +19,11 @@ describe("rankSuggestions", () => {
       { slug: "python", name: "Python", sources: ["resume"], strength: 3 },
       { slug: "go", name: "Go", sources: ["github"], strength: 2 },
     ]);
+  });
+
+  it("says which skill implied a suggestion", () => {
+    const evidence: EvidenceSnapshot = { github: [], resume: [{ slug: "react", impliedBy: "go" }], names: EVIDENCE.names };
+    expect(rankSuggestions(evidence, new Set())).toEqual([{ slug: "react", name: "React", sources: ["resume"], strength: 2, impliedBy: "Go" }]);
   });
 
   it("breaks strength ties by name", () => {

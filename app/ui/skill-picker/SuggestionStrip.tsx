@@ -37,7 +37,7 @@ export function SuggestionStrip({
       </div>
       <ul className="mt-2.5 flex flex-wrap gap-1.5">
         {suggestions.map((s) => {
-          const sources = s.sources.map((src) => SOURCE_LABEL[src]).join(" · ");
+          const sources = s.impliedBy ? `${SOURCE_LABEL.resume}, via ${s.impliedBy}` : s.sources.map((src) => SOURCE_LABEL[src]).join(" · ");
           return (
             <li key={s.slug}>
               <button

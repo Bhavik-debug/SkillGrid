@@ -1,3 +1,8 @@
+import type { z } from "zod";
+
+import type { hackathonInput } from "@/lib/schemas/domain";
+import { httpUrl } from "@/lib/schemas/url";
+import { AppError } from "@/lib/server/errors";
 import { toSlug } from "@/lib/skill-normalize";
 
 export const MAX_TEAM_SIZE = 8;
@@ -9,6 +14,8 @@ export type ParsedHackathon = {
   endsAt: Date;
   teamSizeMin: number;
   teamSizeMax: number;
+  url?: string | null;
+  location?: string | null;
 };
 
 function parseSize(raw: string | undefined): number | null {
@@ -53,5 +60,33 @@ export function parseHackathonInput(
     return { ok: false, error: "The minimum team size can't be more than the maximum." };
   }
 
-  return { ok: true, value: { name, slug, startsAt, endsAt, teamSizeMin, teamSizeMax } };
+  // Only touched when the form has the field, so an older form can't blank them.
+  const extra: Pick<ParsedHackathon, "url" | "location"> = {};
+  if (form.location !== undefined) {
+    const location = form.location.trim();
+    if (location.length > 120) return { ok: false, error: "The location can be at most 120 characters." };
+    extra.location = location || null;
+  }
+  if (form.url !== undefined) {
+    const url = form.url.trim() ? httpUrl.safeParse(form.url) : null;
+    if (url && !url.success) return { ok: false, error: `Website: ${url.error.issues[0].message}` };
+    extra.url = url ? url.data! : null;
+  }
+
+  return { ok: true, value: { name, slug, startsAt, endsAt, teamSizeMin, teamSizeMax, ...extra } };
+}
+
+/** The same rules for a JSON body. Throws a 422 with the form's wording. */
+export function hackathonFromApi(body: z.infer<typeof hackathonInput>): ParsedHackathon {
+  const { location, url, ...rest } = body;
+  const parsed = parseHackathonInput({
+    ...rest,
+    slug: body.slug ?? "",
+    teamSizeMin: String(body.teamSizeMin),
+    teamSizeMax: String(body.teamSizeMax),
+    ...(location !== undefined ? { location: location ?? "" } : {}),
+    ...(url !== undefined ? { url: url ?? "" } : {}),
+  });
+  if (!parsed.ok) throw new AppError("VALIDATION_FAILED", parsed.error);
+  return parsed.value;
 }

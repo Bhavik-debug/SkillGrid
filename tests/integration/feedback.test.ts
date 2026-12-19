@@ -59,11 +59,11 @@ describe("submitFeedbackAction", () => {
     await prisma.profile.update({ where: { userId: b.id }, data: { evidenceScore: 0 } });
     signInAs(a);
 
-    expect(await submitFeedbackAction("hack", { toUserId: b.id, ratings: [{ slug: "react", level: "ADVANCED" }] })).toEqual({ ok: true });
+    expect(await submitFeedbackAction("hack", { toUserId: b.id, ratings: [{ slug: "react", rating: 5 }] })).toEqual({ ok: true });
 
     const records = await peerRecords(b.id);
     expect(records).toHaveLength(1);
-    expect(peerSkillsFromPayload(records[0].payload)).toEqual([{ slug: "react", level: 4 }]);
+    expect(peerSkillsFromPayload(records[0].payload)).toEqual([{ slug: "react", level: 4, rating: 5, raters: 1 }]);
     const profile = await prisma.profile.findUniqueOrThrow({ where: { userId: b.id } });
     expect(profile.evidenceScore).toBeGreaterThan(0);
   });
@@ -71,20 +71,20 @@ describe("submitFeedbackAction", () => {
   it("replaces earlier ratings on resubmit instead of duplicating", async () => {
     const { a, b } = await setup();
     signInAs(a);
-    await submitFeedbackAction("hack", { toUserId: b.id, ratings: [{ slug: "react", level: "ADVANCED" }, { slug: "python", level: "BEGINNER" }] });
-    expect(await submitFeedbackAction("hack", { toUserId: b.id, ratings: [{ slug: "react", level: "BEGINNER" }] })).toEqual({ ok: true });
+    await submitFeedbackAction("hack", { toUserId: b.id, ratings: [{ slug: "react", rating: 5 }, { slug: "python", rating: 1 }] });
+    expect(await submitFeedbackAction("hack", { toUserId: b.id, ratings: [{ slug: "react", rating: 1 }] })).toEqual({ ok: true });
 
     expect(await prisma.peerFeedback.count({ where: { toUserId: b.id } })).toBe(1);
     const records = await peerRecords(b.id);
     expect(records).toHaveLength(1);
-    expect(peerSkillsFromPayload(records[0].payload)).toEqual([{ slug: "react", level: 2 }]);
+    expect(peerSkillsFromPayload(records[0].payload)).toEqual([{ slug: "react", level: 2, rating: 1, raters: 1 }]);
   });
 
   it("refuses a target who is not a teammate", async () => {
     const { a, outsider } = await setup();
     await selfRate(outsider.id, ["react"]);
     signInAs(a);
-    expect(await submitFeedbackAction("hack", { toUserId: outsider.id, ratings: [{ slug: "react", level: "ADVANCED" }] })).toEqual({
+    expect(await submitFeedbackAction("hack", { toUserId: outsider.id, ratings: [{ slug: "react", rating: 5 }] })).toMatchObject({
       ok: false,
       error: "You can only rate your own teammates.",
     });
@@ -95,7 +95,7 @@ describe("submitFeedbackAction", () => {
     const { a } = await setup();
     await selfRate(a.id, ["react"]);
     signInAs(a);
-    expect(await submitFeedbackAction("hack", { toUserId: a.id, ratings: [{ slug: "react", level: "ADVANCED" }] })).toEqual({
+    expect(await submitFeedbackAction("hack", { toUserId: a.id, ratings: [{ slug: "react", rating: 5 }] })).toMatchObject({
       ok: false,
       error: "You can't rate yourself.",
     });
@@ -103,23 +103,23 @@ describe("submitFeedbackAction", () => {
   });
 
   it("refuses outside the window", async () => {
-    const { a, b } = await setup(-20);
+    const { a, b } = await setup(-31);
     signInAs(a);
-    expect(await submitFeedbackAction("hack", { toUserId: b.id, ratings: [{ slug: "react", level: "ADVANCED" }] })).toEqual({
+    expect(await submitFeedbackAction("hack", { toUserId: b.id, ratings: [{ slug: "react", rating: 5 }] })).toMatchObject({
       ok: false,
       error: "The feedback window for this hackathon has closed.",
     });
     await prisma.hackathon.update({ where: { slug: "hack" }, data: { endsAt: new Date(Date.now() + 2 * DAY) } });
-    const early = await submitFeedbackAction("hack", { toUserId: b.id, ratings: [{ slug: "react", level: "ADVANCED" }] });
-    expect(early).toEqual({ ok: false, error: "Feedback opens when the hackathon ends." });
+    const early = await submitFeedbackAction("hack", { toUserId: b.id, ratings: [{ slug: "react", rating: 5 }] });
+    expect(early).toMatchObject({ ok: false, error: "Feedback opens when the hackathon ends." });
     expect(await prisma.peerFeedback.count()).toBe(0);
   });
 
-  it("refuses a skill the target has not self-rated", async () => {
+  it("refuses a skill that isn't on the target profile", async () => {
     const { a, b } = await setup();
     signInAs(a);
-    const result = await submitFeedbackAction("hack", { toUserId: b.id, ratings: [{ slug: "sql", level: "ADVANCED" }] });
-    expect(result).toEqual({ ok: false, error: "You can only rate skills your teammate has listed." });
+    const result = await submitFeedbackAction("hack", { toUserId: b.id, ratings: [{ slug: "sql", rating: 5 }] });
+    expect(result).toMatchObject({ ok: false, error: "You can only rate skills your teammate has listed." });
     expect(await peerRecords(b.id)).toHaveLength(0);
   });
 });

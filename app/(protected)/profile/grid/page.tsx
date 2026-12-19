@@ -1,16 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { auth } from "@/auth";
 import { EvidenceGrid, GridLegend } from "@/app/ui/EvidenceGrid";
 import { Empty, Eyebrow } from "@/app/ui/primitives";
 import { loadSkillGrid } from "@/lib/evidence";
 import { prisma } from "@/lib/prisma";
+import { pageUser } from "@/lib/server/page";
 
 import { ScoreBreakdown } from "./ScoreBreakdown";
 
 export const metadata: Metadata = {
-  title: "SkillGrid – Your grid",
+  title: "Your grid",
 };
 
 const linkClass = "rounded-theme-sm text-sm font-semibold text-trust underline underline-offset-4 hover:text-trust-strong";
@@ -19,7 +19,7 @@ const linkClass = "rounded-theme-sm text-sm font-semibold text-trust underline u
 // previews the best-evidenced few skills and links here.
 export default async function FullGridPage() {
   // The (protected) layout already guarantees a signed-in, onboarded user.
-  const userId = (await auth())!.user!.id!;
+  const { id: userId } = await pageUser();
   const profile = await prisma.profile.findUnique({ where: { userId }, select: { activeResumeId: true } });
   const { grid } = await loadSkillGrid(userId, profile?.activeResumeId ?? null);
   const total = grid.rows.length;

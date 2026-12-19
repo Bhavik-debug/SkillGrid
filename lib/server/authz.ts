@@ -20,9 +20,10 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   if (!id) return null;
   const user = await prisma.user.findUnique({
     where: { id },
-    select: { id: true, email: true, role: true, profile: { select: { onboardingCompletedAt: true } } },
+    select: { id: true, email: true, role: true, suspendedAt: true, profile: { select: { onboardingCompletedAt: true } } },
   });
-  if (!user) return null;
+  // Suspending deletes the user's sessions; this covers one created in the same instant.
+  if (!user || user.suspendedAt) return null;
 
   let role = user.role;
   // Bootstrap: an address listed in ADMIN_EMAILS is promoted once, in the DB,

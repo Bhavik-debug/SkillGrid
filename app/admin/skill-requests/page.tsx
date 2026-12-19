@@ -1,20 +1,19 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 
 import { Empty, Eyebrow } from "@/app/ui/primitives";
-import { getAdminUser } from "@/lib/admin";
 import { listReviewQueue } from "@/lib/skill-review";
+import { pageAdmin } from "@/lib/server/page";
 
 import { ReviewGroupCard } from "./ReviewGroupCard";
 
 export const metadata: Metadata = {
-  title: "SkillGrid – Skill reports",
+  title: "Skill reports",
 };
 
 // Access is enforced by app/admin/layout.tsx (404 for non-admins), re-checked
 // here (layouts can be skipped on partial renders) and in every action.
 export default async function SkillRequestsPage() {
-  if (!(await getAdminUser())) notFound();
+  await pageAdmin();
   const groups = await listReviewQueue();
 
   return (

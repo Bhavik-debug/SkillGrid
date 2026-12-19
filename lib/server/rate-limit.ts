@@ -14,6 +14,8 @@ export type RateLimitRule = { name: string; limit: number; windowMs: number };
 export const RATE_LIMITS = {
   read: { name: "read", limit: 120, windowMs: 60_000 },
   write: { name: "write", limit: 30, windowMs: 60_000 },
+  // Form posts and the save-as-you-go skill picker.
+  action: { name: "action", limit: 120, windowMs: 60_000 },
   ai: { name: "ai", limit: 6, windowMs: 60_000 },
   upload: { name: "upload", limit: 5, windowMs: 60_000 },
 } as const satisfies Record<string, RateLimitRule>;

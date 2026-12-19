@@ -42,6 +42,8 @@ export function Avatar({
         ref={ref}
         src={image}
         alt={name}
+        // Google refuses some photo requests that carry another site's referrer.
+        referrerPolicy="no-referrer"
         className={`${size} shrink-0 rounded-theme-md border border-border-strong object-cover`}
         onError={() => setFailed(true)}
       />

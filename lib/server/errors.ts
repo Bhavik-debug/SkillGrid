@@ -54,7 +54,7 @@ export const conflict = (message: string) => new AppError("CONFLICT", message);
  * every other rule (full team, ended hackathon, duplicate) -> 409.
  */
 export function ruleError(error: string): AppError {
-  if (/^Only |can't respond|can only|not allowed/i.test(error)) return new AppError("FORBIDDEN", error);
+  if (/^Only |can't respond|not allowed/i.test(error)) return new AppError("FORBIDDEN", error);
   if (/no longer exists|doesn't exist|not found/i.test(error)) return new AppError("NOT_FOUND", error);
   return new AppError("CONFLICT", error);
 }

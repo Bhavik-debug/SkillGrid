@@ -1,22 +1,26 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import Link from "next/link";
 
-import { CONTACT_URL, LegalPage } from "../LegalPage";
+import { orgName, orgShortName } from "@/lib/config";
 
-export const metadata: Metadata = { title: "Terms of Service · SkillGrid" };
+import { LegalPage } from "../LegalPage";
 
-export default function TermsPage() {
+export const metadata: Metadata = { title: "Terms of Service" };
+
+export default async function TermsPage() {
+  // Rendered per request, so the community name is current and scripts carry the CSP nonce.
+  await connection();
   return (
-    <LegalPage title="Terms of Service" updated="25 November 2026">
+    <LegalPage title="Terms of Service" updated="16 December 2026">
       <p>
-        SkillGrid is a free student project built at Thapar Institute of Engineering &amp;
-        Technology that helps students find hackathon teammates. By signing in you agree to these
+        SkillGrid is a free student project built at {orgName()} that helps students find hackathon teammates. By signing in you agree to these
         terms.
       </p>
 
       <h2>Who can use SkillGrid</h2>
       <p>
-        SkillGrid is for Thapar Institute students. Sign-in may be limited to college Google
+        SkillGrid is for {orgShortName()} students. Sign-in may be limited to college Google
         accounts. You are responsible for activity on your account.
       </p>
 
@@ -59,8 +63,8 @@ export default function TermsPage() {
 
       <h2>Ending your use</h2>
       <p>
-        You can stop using SkillGrid at any time and ask us to delete your account via the{" "}
-        <a href={CONTACT_URL}>project issue tracker</a>.
+        You can stop using SkillGrid at any time and delete your account from your profile&apos;s
+        edit page.
       </p>
 
       <h2>Changes</h2>

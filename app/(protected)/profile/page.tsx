@@ -3,20 +3,26 @@ import Link from "next/link";
 
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { getEvidenceStatus, loadSkillGrid } from "@/lib/evidence";
-import { AVAILABILITY_LABELS } from "@/lib/onboarding-options";
+import { loadSkillGrid } from "@/lib/evidence";
+import { githubConfigured } from "@/lib/config";
+import { getGithubStatus } from "@/lib/github";
+import { AVAILABILITY_LABELS, DAY_PART_LABELS } from "@/lib/onboarding-options";
+import { getReceivedFeedback } from "@/lib/peer-feedback";
+import { listResumes } from "@/lib/resumes";
 
 import { Avatar } from "@/app/ui/Avatar";
 import { ConnectGithubButton, GithubConnectionBanner } from "@/app/ui/ConnectGithubButton";
 import { GridLegend } from "@/app/ui/EvidenceGrid";
+import { SafeExternalLink } from "@/app/ui/SafeExternalLink";
 import { ExpandableEvidenceGrid } from "@/app/ui/ExpandableEvidenceGrid";
 import { Reveal } from "@/app/ui/motion";
 import { Empty, Eyebrow, Pill, SectionCard, TrustBadge, buttonBase, secondaryButtonClass } from "@/app/ui/primitives";
+import { pageUser } from "@/lib/server/page";
 
-import { githubSkillsFromPayload } from "@/lib/skill-grid";
+import { GithubControls } from "./GithubControls";
 
 export const metadata: Metadata = {
-  title: "SkillGrid – Profile",
+  title: "Profile",
 };
 
 const DATE_FORMAT: Intl.DateTimeFormatOptions = { year: "numeric", month: "short", day: "numeric" };
@@ -24,40 +30,24 @@ const DATE_FORMAT: Intl.DateTimeFormatOptions = { year: "numeric", month: "short
 export default async function ProfilePage({
   searchParams,
 }: {
-  searchParams: Promise<{ github?: string }>;
+  searchParams: Promise<{ github?: string; reason?: string }>;
 }) {
   // The (protected) layout already guarantees a signed-in, onboarded user
   // (i.e. a Profile row with onboardingCompletedAt set exists).
+  const { id: userId } = await pageUser();
   const session = (await auth())!;
-  const userId = session.user!.id!;
-  const { github: githubStatus } = await searchParams;
+  const { github: githubStatus, reason } = await searchParams;
 
-  const [profileOrNull, { resumeUploaded, githubConnected }, githubRecord] = await Promise.all([
+  const [profileOrNull, resumes, github, received] = await Promise.all([
     prisma.profile.findUnique({ where: { userId } }),
-    getEvidenceStatus(userId),
-    prisma.evidenceRecord.findFirst({
-      where: { userId, source: "GITHUB" },
-      select: { payload: true },
-    }),
+    listResumes(userId),
+    getGithubStatus(userId),
+    getReceivedFeedback(userId),
   ]);
   const profile = profileOrNull!;
-
-  // The resume column reads the active resume, falling back to the latest
-  // upload (e.g. records from before activeResumeId existed).
-  const resumeRecord =
-    (profile.activeResumeId
-      ? await prisma.evidenceRecord.findFirst({
-          where: { id: profile.activeResumeId, userId, source: "RESUME" },
-          select: { payload: true, createdAt: true },
-        })
-      : null) ??
-    (resumeUploaded
-      ? await prisma.evidenceRecord.findFirst({
-          where: { userId, source: "RESUME" },
-          orderBy: { createdAt: "desc" },
-          select: { payload: true, createdAt: true },
-        })
-      : null);
+  const activeResume = resumes.find((r) => r.active) ?? null;
+  const githubReady = github !== null && github.lastSyncedAt !== null;
+  const raters = Math.max(0, ...received.skills.map((s) => s.raters));
 
   const { grid } = await loadSkillGrid(userId, profile.activeResumeId);
 
@@ -65,14 +55,9 @@ export default async function ProfilePage({
   const email = session.user?.email ?? "";
   const image = session.user?.image ?? null;
 
-  const resumeFilename = (resumeRecord?.payload as { filename?: string } | undefined)?.filename ?? "resume.pdf";
-  const githubPayload = githubRecord?.payload as { repoCount?: number; reposScanned?: number } | undefined;
-  const reposScanned = githubPayload?.reposScanned ?? githubPayload?.repoCount;
-  const githubSkillCount = githubSkillsFromPayload(githubRecord?.payload).length;
-
   return (
     <main className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-4 py-10 sm:px-6 sm:py-12">
-      <GithubConnectionBanner status={githubStatus} />
+      <GithubConnectionBanner status={githubStatus} reason={reason} />
 
       {/* ── Identity ───────────────────────────────────────────── */}
       <header className="flex flex-col gap-5 border-b border-border pb-8 sm:flex-row sm:items-end sm:justify-between">
@@ -83,28 +68,27 @@ export default async function ProfilePage({
             <h1 className="font-display mt-1 truncate text-3xl font-semibold tracking-tight sm:text-4xl">{name}</h1>
             <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono text-xs text-ink-muted">
               {email && <span className="truncate">{email}</span>}
-              {profile.githubUsername && (
-                <a
-                  href={`https://github.com/${encodeURIComponent(profile.githubUsername)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-theme-sm text-ink hover:text-trust focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-trust"
-                >
-                  github.com/{profile.githubUsername}
-                </a>
+              {github && !github.demo && (
+                <SafeExternalLink href={`https://github.com/${encodeURIComponent(github.username)}`} className="rounded-theme-sm text-ink hover:text-trust">
+                  github.com/{github.username}
+                </SafeExternalLink>
               )}
             </p>
           </div>
         </div>
         <ul aria-label="Evidence on file" className="flex flex-wrap gap-2 sm:justify-end">
           <li>
-            <TrustBadge pending={!resumeUploaded}>{resumeUploaded ? "Resume on file" : "No resume"}</TrustBadge>
+            <TrustBadge pending={!activeResume}>{activeResume ? "Resume on file" : "No resume"}</TrustBadge>
           </li>
           <li>
-            <TrustBadge pending={!githubConnected}>{githubConnected ? "GitHub linked" : "GitHub not linked"}</TrustBadge>
+            <TrustBadge pending={!githubReady}>
+              {github?.demo ? "Demo GitHub data" : githubReady ? "GitHub linked" : github ? "GitHub syncing" : "GitHub not linked"}
+            </TrustBadge>
           </li>
           <li>
-            <TrustBadge pending>Peer review soon</TrustBadge>
+            <TrustBadge pending={received.skills.length === 0}>
+              {received.skills.length === 0 ? "No peer ratings" : `${received.skills.length} peer-rated`}
+            </TrustBadge>
           </li>
         </ul>
       </header>
@@ -145,16 +129,23 @@ export default async function ProfilePage({
           </div>
           <div className="flex flex-col gap-2 border-t border-border px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
             <GridLegend />
-            <p className="text-xs text-ink-muted">Peer feedback is coming soon.</p>
+            <Link href="/profile/grid" className="text-xs font-semibold text-trust underline underline-offset-4 hover:text-trust-strong">
+              How your scores are calculated
+            </Link>
           </div>
         </section>
       </Reveal>
 
       {/* ── Details ledger ─────────────────────────────────────── */}
       <section aria-labelledby="details-heading" className="rounded-theme-lg border border-border bg-surface">
-        <h2 id="details-heading" className="border-b border-border px-5 py-3">
-          <Eyebrow>Details</Eyebrow>
-        </h2>
+        <div className="flex items-baseline justify-between gap-3 border-b border-border px-5 py-3">
+          <h2 id="details-heading">
+            <Eyebrow>Details</Eyebrow>
+          </h2>
+          <Link href="/profile/edit" className="rounded-theme-sm text-xs font-semibold text-trust underline underline-offset-4 hover:text-trust-strong">
+            Edit profile
+          </Link>
+        </div>
         <dl className="divide-y divide-border">
           {profile.bio && (
             <LedgerRow label="Bio">
@@ -163,7 +154,15 @@ export default async function ProfilePage({
           )}
           <LedgerRow label="Availability">
             {profile.availability ? (
-              <span className="text-sm">{AVAILABILITY_LABELS[profile.availability]}</span>
+              <span className="text-sm">
+                {[
+                  AVAILABILITY_LABELS[profile.availability],
+                  profile.preferredHours.map((h) => DAY_PART_LABELS[h]).join(", "),
+                  profile.timeZone?.replaceAll("_", " "),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
             ) : (
               <Empty message="Not set" />
             )}
@@ -182,27 +181,14 @@ export default async function ProfilePage({
           <LedgerRow label="Projects">
             {profile.projectLinks.length > 0 ? (
               <ul className="flex flex-col gap-1.5">
-                {profile.projectLinks.map((link) => {
-                  let display = link;
-                  try {
-                    const url = new URL(link);
-                    display = url.hostname + url.pathname;
-                  } catch {
-                    // leave as-is if URL parsing fails
-                  }
-                  return (
-                    <li key={link} className="min-w-0">
-                      <a
-                        href={link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block truncate rounded-theme-sm font-mono text-xs text-trust underline decoration-border-strong underline-offset-4 hover:decoration-trust focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-trust"
-                      >
-                        {display}
-                      </a>
-                    </li>
-                  );
-                })}
+                {profile.projectLinks.map((link) => (
+                  <li key={link} className="min-w-0">
+                    <SafeExternalLink
+                      href={link}
+                      className="block truncate rounded-theme-sm font-mono text-xs text-trust underline decoration-border-strong underline-offset-4 hover:decoration-trust"
+                    />
+                  </li>
+                ))}
               </ul>
             ) : (
               <Empty message="No projects added" />
@@ -215,53 +201,62 @@ export default async function ProfilePage({
       <SectionCard title="Evidence sources">
         <ul className="-my-3 divide-y divide-border">
           <SourceRow
-            done={resumeUploaded}
+            done={activeResume !== null}
             name="Resume"
             detail={
-              resumeRecord ? (
+              activeResume ? (
                 <span className="font-mono">
-                  <span className="text-ink">{resumeFilename}</span> · uploaded{" "}
-                  {resumeRecord.createdAt.toLocaleDateString("en-GB", DATE_FORMAT)}
+                  <span className="text-ink">{activeResume.filename}</span> · uploaded{" "}
+                  {new Date(activeResume.uploadedAt).toLocaleDateString("en-GB", DATE_FORMAT)}
                 </span>
               ) : (
                 "Upload a PDF resume and the skills it names are added as evidence."
               )
             }
             action={
-              <Link
-                href="/profile/resume"
-                className={`${buttonBase} ${secondaryButtonClass} px-3 py-1.5 text-xs`}
-              >
-                {resumeUploaded ? "Manage resumes" : "Upload a resume"}
+              <Link href="/profile/resume" className={`${buttonBase} ${secondaryButtonClass} px-3 py-1.5 text-xs`}>
+                {resumes.length > 0 ? "Manage resumes" : "Upload a resume"}
               </Link>
             }
           />
           <SourceRow
-            done={githubConnected}
+            done={githubReady}
             name="GitHub"
             detail={
-              githubConnected ? (
-                <span className="font-mono">
-                  {profile.githubUsername && <span className="text-ink">@{profile.githubUsername}</span>}
-                  {typeof reposScanned === "number" &&
-                    ` · ${reposScanned} ${reposScanned === 1 ? "repo" : "repos"} scanned`}
-                  {` · ${githubSkillCount} ${githubSkillCount === 1 ? "skill" : "skills"} matched`}
+              github ? (
+                <span>
+                  <span className="font-mono text-ink">@{github.username}</span>
+                  {github.demo && " · made-up demo data, not a real GitHub account"}
+                  {githubReady &&
+                    ` · ${github.repoCount} ${github.repoCount === 1 ? "repo" : "repos"} read · ${github.skillCount} ${github.skillCount === 1 ? "skill" : "skills"} matched · last synced ${new Date(github.lastSyncedAt!).toLocaleDateString("en-GB", DATE_FORMAT)}`}
+                  {(github.status === "PENDING" || github.status === "SYNCING") && " · syncing now"}
+                  {github.status === "FAILED" && <span className="block text-danger">{github.error ?? "The last sync failed."}</span>}
                 </span>
               ) : (
                 "Connect GitHub and the languages and topics in your own repositories count as evidence."
               )
             }
             action={
-              githubConnected ? undefined : (
-                <ConnectGithubButton returnTo="/profile" variant="primary" className="px-3 py-1.5 text-xs" />
+              github ? (
+                !github.demo && <GithubControls busy={github.status === "PENDING" || github.status === "SYNCING"} />
+              ) : (
+                <ConnectGithubButton configured={githubConfigured()} returnTo="/profile" variant="primary" className="px-3 py-1.5 text-xs" />
               )
             }
           />
           <SourceRow
-            done={false}
-            disabled
+            done={received.skills.length > 0}
             name="Peers"
-            detail="Teammates will be able to vouch for your skills after working with you. Coming soon."
+            detail={
+              received.skills.length > 0
+                ? `${received.skills.length} ${received.skills.length === 1 ? "skill" : "skills"} rated, by up to ${raters} ${raters === 1 ? "teammate" : "teammates"} each.`
+                : "After a hackathon ends, the people on your team can rate the skills they saw you use."
+            }
+            action={
+              <Link href="/profile/feedback" className={`${buttonBase} ${secondaryButtonClass} px-3 py-1.5 text-xs`}>
+                View feedback
+              </Link>
+            }
           />
         </ul>
       </SectionCard>
@@ -280,13 +275,11 @@ function LedgerRow({ label, children }: { label: string; children: React.ReactNo
 
 function SourceRow({
   done,
-  disabled = false,
   name,
   detail,
   action,
 }: {
   done: boolean;
-  disabled?: boolean;
   name: string;
   detail: React.ReactNode;
   action?: React.ReactNode;
@@ -297,13 +290,13 @@ function SourceRow({
         <span
           aria-hidden="true"
           className={`mt-1 h-3 w-3 shrink-0 rounded-[3px] ${
-            done ? "bg-trust" : disabled ? "border border-dashed border-border-strong" : "border border-border-strong"
+            done ? "bg-trust" : "border border-border-strong"
           }`}
         />
         <div className="min-w-0">
-          <p className={`text-sm font-semibold ${disabled ? "text-ink-muted" : "text-ink"}`}>
+          <p className="text-sm font-semibold text-ink">
             {name}
-            <span className="sr-only">{done ? " (on file)" : disabled ? " (coming soon)" : " (not on file)"}</span>
+            <span className="sr-only">{done ? " (on file)" : " (not on file)"}</span>
           </p>
           <p className="mt-0.5 break-words text-xs text-ink-muted">{detail}</p>
         </div>

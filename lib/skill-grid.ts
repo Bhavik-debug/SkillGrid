@@ -18,15 +18,36 @@ const SELF_LEVEL: Record<SkillRatingLevel, CellLevel> = {
 
 // A resume naming a skill is a single document-level mention: "solid" (3).
 const RESUME_LEVEL: CellLevel = 3;
+// Not named, only implied by another skill. Scoring gives it half as well.
+const IMPLIED_LEVEL: CellLevel = 2;
 
 export type GithubSkillLevel = 2 | 3 | 4;
-export type GithubEvidenceSkill = { slug: string; level: GithubSkillLevel };
+/** `strength` is the exact 0..1 value behind `level`; payloads before v3 don't have it. */
+export type GithubEvidenceSkill = { slug: string; level: GithubSkillLevel; strength?: number };
+export type PeerEvidenceSkill = { slug: string; level: GithubSkillLevel; rating?: number; raters?: number };
+/** `impliedBy` names the skill on the resume that implies this one. */
+export type ResumeEvidenceSkill = { slug: string; impliedBy?: string };
 
 /** Skill slugs from a RESUME EvidenceRecord payload (`extractedSkills`). */
 export function resumeSkillsFromPayload(payload: unknown): string[] {
   const list = (payload as { extractedSkills?: unknown } | null)?.extractedSkills;
   if (!Array.isArray(list)) return [];
   return expandLegacySlugs(list.filter((s): s is string => typeof s === "string"));
+}
+
+/** Like resumeSkillsFromPayload, keeping which skills were only implied by another. */
+export function resumeEvidenceFromPayload(payload: unknown): ResumeEvidenceSkill[] {
+  const evidence = (payload as { skillEvidence?: unknown } | null)?.skillEvidence;
+  const implied = new Map<string, string>();
+  if (Array.isArray(evidence)) {
+    for (const e of evidence as { slug?: unknown; impliedBy?: unknown }[]) {
+      if (typeof e?.slug === "string" && typeof e.impliedBy === "string") implied.set(e.slug, e.impliedBy);
+    }
+  }
+  return resumeSkillsFromPayload(payload).map((slug) => {
+    const by = implied.get(slug);
+    return by ? { slug, impliedBy: by } : { slug };
+  });
 }
 
 function isGithubEvidenceSkill(value: unknown): value is GithubEvidenceSkill {
@@ -36,13 +57,20 @@ function isGithubEvidenceSkill(value: unknown): value is GithubEvidenceSkill {
 
 /**
  * Skills from a GITHUB EvidenceRecord payload. Only a verified OAuth
- * connection counts. v2 payloads carry a level per skill (lib/github-skills.ts);
- * v1 payloads (before the open catalog) were a ranked list of language
+ * connection counts. v3 payloads carry an exact strength per skill and the
+ * repositories behind it (lib/github-skills.ts); v2 only a level; v1 payloads (before the open catalog) were a ranked list of language
  * slugs, read here as most-used = 4 and the rest = 3, as the old grid did.
  */
 export function githubSkillsFromPayload(payload: unknown): GithubEvidenceSkill[] {
   const p = payload as { verified?: unknown; version?: unknown; skills?: unknown; languages?: unknown } | null;
   if (p?.verified !== true) return [];
+  if (p.version === 3 && Array.isArray(p.skills)) {
+    return p.skills.filter(isGithubEvidenceSkill).map(({ slug, level, strength }) => ({
+      slug,
+      level,
+      ...(typeof strength === "number" ? { strength } : {}),
+    }));
+  }
   if (p.version === 2 && Array.isArray(p.skills)) {
     return p.skills.filter(isGithubEvidenceSkill).map(({ slug, level }) => ({ slug, level }));
   }
@@ -57,12 +85,19 @@ export function githubSkillsFromPayload(payload: unknown): GithubEvidenceSkill[]
 
 /**
  * Skills from a PEER_FEEDBACK EvidenceRecord payload:
- * `{ version: 1, verified: true, skills: [{ slug, level }] }`. Anything else is empty.
+ * v2 `{ skills: [{ slug, level, rating, raters }] }`, or v1 without `rating`.
+ * `verified: true` marks a record built from real teammate ratings; whether a
+ * skill counts as verified still depends on its raters (skill-score-core).
  */
-export function peerSkillsFromPayload(payload: unknown): GithubEvidenceSkill[] {
+export function peerSkillsFromPayload(payload: unknown): PeerEvidenceSkill[] {
   const p = payload as { verified?: unknown; version?: unknown; skills?: unknown } | null;
-  if (p?.verified !== true || p.version !== 1 || !Array.isArray(p.skills)) return [];
-  return p.skills.filter(isGithubEvidenceSkill).map(({ slug, level }) => ({ slug, level }));
+  if (p?.verified !== true || (p.version !== 1 && p.version !== 2) || !Array.isArray(p.skills)) return [];
+  return (p.skills.filter(isGithubEvidenceSkill) as PeerEvidenceSkill[]).map(({ slug, level, rating, raters }) => ({
+    slug,
+    level,
+    ...(typeof rating === "number" ? { rating } : {}),
+    ...(typeof raters === "number" ? { raters } : {}),
+  }));
 }
 
 export type SkillGrid = {
@@ -81,31 +116,33 @@ export function buildSkillGrid({
   skillNames,
 }: {
   userSkills: readonly UserSkillEntry[];
-  resumeSkills: readonly string[];
+  resumeSkills: readonly ResumeEvidenceSkill[];
   githubSkills: readonly GithubEvidenceSkill[];
-  peerSkills?: readonly GithubEvidenceSkill[];
-  /** Names for evidence-only slugs; slugs missing here (and not self-rated) are dropped. */
+  peerSkills?: readonly PeerEvidenceSkill[];
+  /** Names for evidence-only slugs and for `impliedBy`; slugs missing here (and not self-rated) are dropped. */
   skillNames: ReadonlyMap<string, string>;
 }): SkillGrid {
   const self = new Map(userSkills.map((s) => [s.slug, s]));
-  const resume = new Set(resumeSkills);
+  const resume = new Map(resumeSkills.map((s) => [s.slug, s]));
   const github = new Map(githubSkills.map((s) => [s.slug, s.level]));
   const peer = new Map(peerSkills.map((s) => [s.slug, s.level]));
-  const slugs = new Set([...self.keys(), ...resume, ...github.keys(), ...peer.keys()]);
+  const slugs = new Set([...self.keys(), ...resume.keys(), ...github.keys(), ...peer.keys()]);
 
   const rows = [...slugs]
     .flatMap((slug) => {
       const name = self.get(slug)?.name ?? skillNames.get(slug);
       if (!name) return [];
       const level = self.get(slug)?.level;
+      const impliedBy = resume.get(slug)?.impliedBy;
       const cells: CellLevel[] = [
         level ? SELF_LEVEL[level] : 0,
-        resume.has(slug) ? RESUME_LEVEL : 0,
+        resume.has(slug) ? (impliedBy ? IMPLIED_LEVEL : RESUME_LEVEL) : 0,
         github.get(slug) ?? 0,
         peer.get(slug) ?? 0,
       ];
       const evidence = cells[1] + cells[2] + cells[3];
-      return [{ name, cells, evidence, total: evidence + cells[0] }];
+      const by = impliedBy && (skillNames.get(impliedBy) ?? self.get(impliedBy)?.name ?? impliedBy);
+      return [{ name, cells, notes: by ? { 1: `implied by ${by}` } : undefined, evidence, total: evidence + cells[0] }];
     })
     // Most evidence first, then self-rating, then name.
     .sort((a, b) => b.evidence - a.evidence || b.total - a.total || a.name.localeCompare(b.name));
@@ -113,7 +150,7 @@ export function buildSkillGrid({
   return {
     columns: [...SKILL_GRID_COLUMNS],
     selfColumn: SKILL_GRID_SELF_COLUMN,
-    rows: rows.map((r) => ({ label: r.name, cells: r.cells })),
+    rows: rows.map((r) => ({ label: r.name, cells: r.cells, ...(r.notes ? { notes: r.notes } : {}) })),
     backedCount: rows.filter((r) => r.evidence > 0).length,
   };
 }

@@ -1,4 +1,4 @@
-import type { GithubReturnTo } from "@/lib/github";
+import { GITHUB_ERRORS, isGithubErrorReason, type GithubReturnTo } from "@/lib/github-errors";
 
 import { ClearGithubQueryParam } from "./ClearGithubQueryParam";
 import { buttonBase, primaryButtonClass, secondaryButtonClass } from "./primitives";
@@ -10,16 +10,21 @@ import { buttonBase, primaryButtonClass, secondaryButtonClass } from "./primitiv
 // GitHub's consent screen; `returnTo` says where the callback should send
 // the user back to (validated server-side against an allowlist).
 export function ConnectGithubButton({
+  configured,
   returnTo,
   variant = "secondary",
   className = "",
   children = "Connect GitHub",
 }: {
+  /** githubConfigured(), read on the server. Without credentials there is nothing to click. */
+  configured: boolean;
   returnTo: GithubReturnTo;
   variant?: "primary" | "secondary";
   className?: string;
   children?: React.ReactNode;
 }) {
+  if (!configured) return <p className={`text-sm text-ink-muted ${className}`}>GitHub isn&apos;t configured on this server.</p>;
+
   const variantClass = variant === "primary" ? primaryButtonClass : secondaryButtonClass;
 
   return (
@@ -33,12 +38,13 @@ export function ConnectGithubButton({
   );
 }
 
-// Reads the callback's ?github=connected|error redirect param -- shared by
-// the dashboard and profile pages (server components, so this is the
-// simplest way to surface the OAuth round-trip's result; onboarding's
-// wizard handles its own client-side banner instead, since it needs to
-// restore in-progress wizard state across the redirect too).
-export function GithubConnectionBanner({ status }: { status: string | undefined }) {
+/** What to tell the user about ?github=error&reason=... */
+export function githubErrorText(reason: string | undefined): string {
+  return GITHUB_ERRORS[isGithubErrorReason(reason) ? reason : "exchange_failed"];
+}
+
+// Shows the result of the OAuth round trip from ?github=connected|error.
+export function GithubConnectionBanner({ status, reason }: { status: string | undefined; reason?: string }) {
   if (status !== "connected" && status !== "error") return null;
 
   return (
@@ -46,11 +52,11 @@ export function GithubConnectionBanner({ status }: { status: string | undefined 
       <ClearGithubQueryParam />
       {status === "connected" ? (
         <p role="status" className="rounded-theme-md border border-trust/30 bg-trust/10 px-4 py-3 text-sm text-trust-strong">
-          GitHub connected. Your repositories now count as evidence.
+          GitHub connected. We&apos;re reading your public repositories now; skills appear here in a minute.
         </p>
       ) : (
         <p role="alert" className="rounded-theme-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-danger">
-          GitHub didn&apos;t connect. Try again, and approve access on GitHub&apos;s screen when it opens.
+          {githubErrorText(reason)}
         </p>
       )}
     </>

@@ -1,44 +1,33 @@
-import { randomUUID } from "crypto";
 import { NextResponse, type NextRequest } from "next/server";
 
-import { auth } from "@/auth";
-import {
-  OAUTH_RETURN_TO_COOKIE,
-  OAUTH_STATE_COOKIE,
-  buildGithubAuthorizeUrl,
-  sanitizeReturnTo,
-} from "@/lib/github";
+import { GithubOAuthError, OAUTH_COOKIE, OAUTH_COOKIE_MAX_AGE, buildAuthorizeUrl, encodeAttempt, startAttempt } from "@/lib/github-oauth";
+import { sanitizeReturnTo } from "@/lib/github-errors";
+import { getSessionUser } from "@/lib/server/authz";
+import { logger } from "@/lib/server/logger";
 
 // GET /api/github/start?returnTo=/dashboard|/profile|/onboarding
-// Kicks off the OAuth flow shared by all three "Connect GitHub" spots
-// (dashboard quick actions, onboarding's GithubStep, profile). Full-page
-// navigation only -- GitHub's consent screen can't be reached client-side.
+// Full-page navigation only: GitHub's consent screen can't be fetched.
 export async function GET(request: NextRequest) {
-  const session = await auth();
-  if (!session?.user?.id) {
-    return NextResponse.redirect(new URL("/", request.url));
-  }
+  if (!(await getSessionUser())) return NextResponse.redirect(new URL("/", request.url));
 
-  const returnTo = sanitizeReturnTo(request.nextUrl.searchParams.get("returnTo"), "/profile");
-
+  const returnTo = sanitizeReturnTo(request.nextUrl.searchParams.get("returnTo"));
+  const attempt = startAttempt(returnTo);
   let authorizeUrl: string;
-  const state = randomUUID();
   try {
-    authorizeUrl = buildGithubAuthorizeUrl(state);
+    authorizeUrl = buildAuthorizeUrl(attempt);
   } catch (err) {
-    console.error("GitHub OAuth start failed:", err);
-    return NextResponse.redirect(new URL(`${returnTo}?github=error`, request.url));
+    const reason = err instanceof GithubOAuthError ? err.reason : "exchange_failed";
+    logger.warn("github connect could not start", { reason, err });
+    return NextResponse.redirect(new URL(`${returnTo}?github=error&reason=${reason}`, request.url));
   }
 
   const response = NextResponse.redirect(authorizeUrl);
-  const cookieOptions = {
+  response.cookies.set(OAUTH_COOKIE, encodeAttempt(attempt), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
-    sameSite: "lax" as const,
-    path: "/",
-    maxAge: 600, // OAuth round-trip should complete in minutes, not longer
-  };
-  response.cookies.set(OAUTH_STATE_COOKIE, state, cookieOptions);
-  response.cookies.set(OAUTH_RETURN_TO_COOKIE, returnTo, cookieOptions);
+    sameSite: "lax",
+    path: "/api/github",
+    maxAge: OAUTH_COOKIE_MAX_AGE,
+  });
   return response;
 }

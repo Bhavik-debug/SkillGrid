@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 
-import { auth } from "@/auth";
+import { kickWorker } from "@/lib/jobs/kick";
+import { id as idSchema } from "@/lib/server/schemas";
+import { userAction } from "@/lib/server/user-action";
 import type { RuleResult } from "@/lib/team-rules";
 import {
   acceptInvite,
@@ -14,76 +16,50 @@ import {
   requestToJoin,
 } from "@/lib/teams";
 
-// Server actions for invitations and join requests. Used by /invites and, through Task I.1,
-// by the discovery cards. The actor is always the session user from auth(); arguments only
-// name the team, the invite, or (for an invite) the person being invited.
-// Expected failures come back as { ok: false, error }; nothing is thrown to the client.
+// Server actions for invitations and join requests, used by /invites and the discovery cards.
+// The actor is always the session user; arguments only name the team, the invite, or (for an
+// invite) the person being invited. Failures come back as { ok: false, error }.
 
-const SIGNED_OUT: RuleResult = { ok: false, error: "Please sign in again." };
-const GENERIC_ERROR: RuleResult = { ok: false, error: "Something went wrong. Please try again." };
-
-async function sessionUserId(): Promise<string | null> {
-  const session = await auth();
-  return session?.user?.id ?? null;
-}
-
-function revalidate(slug: string | null) {
-  revalidatePath("/invites");
-  if (slug) revalidatePath(`/hackathons/${slug}`);
-}
-
-/** Runs `work` as the session user and revalidates on success. */
 async function run(
   name: string,
+  ids: unknown[],
   slugOf: () => Promise<string | null>,
   work: (userId: string) => Promise<RuleResult>,
 ): Promise<RuleResult> {
-  const userId = await sessionUserId();
-  if (!userId) return SIGNED_OUT;
-  try {
-    const res = await work(userId);
-    if (res.ok) revalidate(await slugOf());
-    return res;
-  } catch (err) {
-    console.error(`${name} failed:`, err);
-    return GENERIC_ERROR;
-  }
+  return userAction<RuleResult>(
+    name,
+    async (user) => {
+      if (!ids.every((v) => idSchema.safeParse(v).success)) return { ok: false, error: "That invite isn't valid." };
+      const res = await work(user.id);
+      if (res.ok) {
+        revalidatePath("/invites");
+        const slug = await slugOf();
+        if (slug) revalidatePath(`/hackathons/${slug}`);
+        kickWorker();
+      }
+      return res;
+    },
+    { onboarded: true },
+  );
 }
 
-const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0;
-
 export async function inviteToTeamAction(teamId: string, userId: string): Promise<RuleResult> {
-  if (!isId(teamId) || !isId(userId)) return { ok: false, error: "That invite isn't valid." };
-  return run(
-    "inviteToTeamAction",
-    () => hackathonSlugForTeam(teamId),
-    (actorId) => inviteToTeam(actorId, teamId, userId),
-  );
+  return run("invite.send", [teamId, userId], () => hackathonSlugForTeam(teamId), (me) => inviteToTeam(me, teamId, userId));
 }
 
 export async function requestToJoinAction(teamId: string): Promise<RuleResult> {
-  if (!isId(teamId)) return { ok: false, error: "That team no longer exists." };
-  return run(
-    "requestToJoinAction",
-    () => hackathonSlugForTeam(teamId),
-    (actorId) => requestToJoin(actorId, teamId),
-  );
+  return run("invite.request", [teamId], () => hackathonSlugForTeam(teamId), (me) => requestToJoin(me, teamId));
 }
 
 export async function respondToInviteAction(inviteId: string, accept: boolean): Promise<RuleResult> {
-  if (!isId(inviteId)) return { ok: false, error: "That invite no longer exists." };
   return run(
-    "respondToInviteAction",
+    "invite.respond",
+    [inviteId],
     () => hackathonSlugForInvite(inviteId),
-    (actorId) => (accept === true ? acceptInvite(actorId, inviteId) : declineInvite(actorId, inviteId)),
+    (me) => (accept === true ? acceptInvite(me, inviteId) : declineInvite(me, inviteId)),
   );
 }
 
 export async function cancelInviteAction(inviteId: string): Promise<RuleResult> {
-  if (!isId(inviteId)) return { ok: false, error: "That invite no longer exists." };
-  return run(
-    "cancelInviteAction",
-    () => hackathonSlugForInvite(inviteId),
-    (actorId) => cancelInvite(actorId, inviteId),
-  );
+  return run("invite.cancel", [inviteId], () => hackathonSlugForInvite(inviteId), (me) => cancelInvite(me, inviteId));
 }

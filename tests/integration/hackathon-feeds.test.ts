@@ -132,11 +132,11 @@ describe("setVisibilityAction", () => {
     fd.set("visibility", "PUBLISHED");
 
     signInAs(await createUser());
-    await setVisibilityAction(fd);
+    expect(await setVisibilityAction(null, fd)).toMatchObject({ ok: false });
     expect((await prisma.hackathon.findFirstOrThrow()).visibility).toBe("PENDING");
 
     signInAs(await createUser({ admin: true }));
-    await setVisibilityAction(fd);
+    await setVisibilityAction(null, fd);
     expect((await prisma.hackathon.findFirstOrThrow()).visibility).toBe("PUBLISHED");
   });
 });

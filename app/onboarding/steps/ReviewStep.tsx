@@ -1,6 +1,8 @@
 "use client";
 
 import { AVAILABILITY_LABELS, type AvailabilityOption } from "@/lib/onboarding-options";
+import type { GithubStatus } from "@/lib/github";
+import type { ResumeView } from "@/lib/resumes";
 import { buildSkillGrid } from "@/lib/skill-grid";
 import type { OpenReport } from "@/lib/skill-report-input";
 import type { EvidenceSnapshot } from "@/lib/skill-suggestions";
@@ -16,30 +18,28 @@ import { ArrowRight, StepCard, StepFooter, StepHeading } from "./StepShell";
 // on the grid beside what the resume and GitHub found. Detected skills are
 // evidence, not ratings -- nothing is reconciled into ratings here.
 export function ReviewStep({
-  hasResume,
-  resumeUsedOcr,
+  resume,
   skills,
   reports,
   evidence,
   interestTags,
   availability,
   projectLinks,
-  githubUsername,
+  github,
   onEditStep,
   onBack,
   onSubmit,
   isSubmitting,
   error,
 }: {
-  hasResume: boolean;
-  resumeUsedOcr: boolean;
+  resume: ResumeView | null;
   skills: UserSkillEntry[];
   reports: OpenReport[];
   evidence: EvidenceSnapshot | null;
   interestTags: string[];
   availability: AvailabilityOption | null;
   projectLinks: string[];
-  githubUsername: string | null;
+  github: GithubStatus | null;
   onEditStep: (step: StepKey) => void;
   onBack: () => void;
   onSubmit: () => void;
@@ -54,7 +54,7 @@ export function ReviewStep({
     skillNames: names,
   });
   const pendingReports = reports.filter((r) => r.status === "PENDING");
-  const resumeSkillNames = (evidence?.resume ?? []).flatMap((slug) => names.get(slug) ?? []);
+  const resumeSkillNames = (evidence?.resume ?? []).map((s) => ({ name: names.get(s.slug) ?? s.slug, via: s.impliedBy && (names.get(s.impliedBy) ?? s.impliedBy) }));
 
   return (
     <StepCard>
@@ -92,18 +92,23 @@ export function ReviewStep({
           )}
         </ReviewRow>
 
-        {hasResume && (
+        {resume && (
           <ReviewRow
-            label={resumeUsedOcr ? "From your resume (scanned with OCR)" : "From your resume"}
+            label={resume.usedOcr ? "From your resume (scanned with OCR)" : "From your resume"}
             aside={<TrustBadge>Evidence</TrustBadge>}
           >
-            {evidence === null ? (
+            {resume.status === "FAILED" ? (
+              <Empty message={resume.error ?? "Your resume couldn't be read."} />
+            ) : resume.status !== "DONE" ? (
+              <Empty message="Still reading your resume. You can submit now; its skills are added when it's done." />
+            ) : evidence === null ? (
               <Empty message="Loading…" />
             ) : resumeSkillNames.length > 0 ? (
               <div className="flex flex-wrap gap-1.5">
-                {resumeSkillNames.map((name) => (
-                  <Pill key={name} tone="trust">
+                {resumeSkillNames.map(({ name, via }) => (
+                  <Pill key={name} tone={via ? "neutral" : "trust"}>
                     {name}
+                    {via && <span className="ml-1 text-ink-muted">via {via}</span>}
                   </Pill>
                 ))}
               </div>
@@ -135,8 +140,8 @@ export function ReviewStep({
           </ReviewRow>
 
           <ReviewRow label="GitHub" onEdit={() => onEditStep("github")}>
-            {githubUsername ? (
-              <TrustBadge>Connected as @{githubUsername}</TrustBadge>
+            {github ? (
+              <TrustBadge>Connected as @{github.username}</TrustBadge>
             ) : (
               <Empty message="Not connected" />
             )}

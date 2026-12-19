@@ -33,13 +33,20 @@ export function isInterestTag(value: string): value is InterestTag {
   return (INTEREST_TAGS as readonly string[]).includes(value);
 }
 
-export function labelize(value: string): string {
-  return value.charAt(0) + value.slice(1).toLowerCase();
-}
-
 export const AVAILABILITY_LABELS: Record<AvailabilityOption, string> = {
   WEEKDAYS: "Weekdays",
   WEEKENDS: "Weekends",
   BOTH: "Weekdays & Weekends",
   FLEXIBLE: "Flexible",
+};
+
+// Optional preferred working hours. Values match the Prisma enum DayPart.
+export const DAY_PARTS = ["MORNING", "AFTERNOON", "EVENING", "NIGHT"] as const;
+export type DayPartOption = (typeof DAY_PARTS)[number];
+
+export const DAY_PART_LABELS: Record<DayPartOption, string> = {
+  MORNING: "Mornings",
+  AFTERNOON: "Afternoons",
+  EVENING: "Evenings",
+  NIGHT: "Late nights",
 };

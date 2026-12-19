@@ -8,7 +8,7 @@ import type { Db } from "@/lib/jobs/queue";
 export type AuditEntry = {
   actorId: string | null;
   action: string; // dotted verb, e.g. "team.lead_transferred"
-  entityType: "team" | "invite" | "hackathon" | "skill_request" | "user" | "job";
+  entityType: "team" | "invite" | "hackathon" | "skill_request" | "user" | "job" | "feedback" | "profile";
   entityId: string;
   metadata?: Record<string, unknown>;
 };

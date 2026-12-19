@@ -1,23 +1,24 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { auth, signIn } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { Eyebrow, GoogleIcon, Pill, PrimaryButton, SecondaryButton } from "@/app/ui/primitives";
+import { signIn } from "@/auth";
+import { allowedEmailDomains, demoLoginEnabled, integrations, orgName, orgShortName } from "@/lib/config";
+import { getSessionUser } from "@/lib/server/authz";
+import { Eyebrow, GoogleIcon, PrimaryButton, SecondaryButton } from "@/app/ui/primitives";
 import { EvidenceGrid, GridLegend, type GridRow } from "@/app/ui/EvidenceGrid";
 import { cellStyle, type CellLevel } from "@/app/ui/cell-color";
 import { GraphBackdrop } from "@/app/landing/GraphBackdrop";
 
 // ── Sample student for the hero grid ──────────────────────────────────
 // Columns are the evidence sources; column 0 (Self) is drawn outlined.
-// The top rows have a resume line and repos behind them; the bottom rows
+// The top rows have a resume, repos or teammates behind them; the bottom rows
 // are only claims. That contrast is the pitch.
 const COLUMNS = ["Self", "Resume", "GitHub", "Peers"];
 
 const SAMPLE: GridRow[] = [
-  { label: "React", cells: [3, 3, 4, 0] },
+  { label: "React", cells: [3, 3, 4, 3] },
   { label: "TypeScript", cells: [2, 2, 3, 0] },
-  { label: "Python", cells: [3, 2, 2, 0] },
+  { label: "Python", cells: [3, 2, 2, 4] },
   { label: "SQL", cells: [2, 2, 0, 0] },
   { label: "Docker", cells: [3, 0, 0, 0] },
   { label: "Kubernetes", cells: [2, 0, 0, 0] },
@@ -53,18 +54,20 @@ const SOURCES = [
   },
   {
     column: "Peers",
-    tone: "pending",
+    tone: "trust",
     title: "What teammates saw",
-    body: "After a hackathon or project, the people you worked with will be able to confirm what you did. This column isn't live yet, so it stays empty for everyone.",
-    sample: [0, 0, 0, 0] as CellLevel[],
+    body: "After a hackathon ends, the people on your team can rate the skills they saw you use. One rating counts a little; two or more teammates make a skill verified.",
+    sample: [3, 4, 0, 0] as CellLevel[],
   },
 ] as const;
 
 // ── How it works (a real sequence, so numbering is earned) ────────────
-const STEPS = [
+const steps = (restricted: boolean) => [
   {
     title: "Sign in with your college account",
-    body: "Google sign-in, limited to Thapar accounts. No new password, and everyone you meet here is a fellow student.",
+    body: restricted
+      ? `Google sign-in, limited to ${orgShortName()} accounts. No new password, and everyone you meet here is a fellow student.`
+      : "Google sign-in. No new password to remember.",
   },
   {
     title: "Build your profile",
@@ -88,6 +91,7 @@ function SignInButton({
     <form
       action={async () => {
         "use server";
+        if (!integrations().google) redirect("/?error=NotConfigured");
         await signIn("google");
       }}
     >
@@ -112,27 +116,22 @@ function Mark() {
   );
 }
 
-function SourceCell({ level, tone }: { level: CellLevel; tone: "warm" | "trust" | "pending" }) {
-  if (tone === "pending") {
-    return <span className="block h-5 w-5 rounded-[4px] border border-dashed border-border-strong" />;
-  }
+function SourceCell({ level, tone }: { level: CellLevel; tone: "warm" | "trust" }) {
   return <span className="block h-5 w-5 rounded-[4px]" style={cellStyle(level, tone === "warm")} />;
 }
 
 export default async function LandingPage({
   searchParams,
 }: PageProps<"/">) {
-  const session = await auth();
-  const { error } = await searchParams;
+  // The same check the pages behind it make, or a suspended account would bounce between the two.
+  const user = await getSessionUser();
+  if (user) redirect(user.onboarded ? "/dashboard" : "/onboarding");
+  const { error, deleted } = await searchParams;
 
-  if (session?.user?.id) {
-    const profile = await prisma.profile.findUnique({
-      where: { userId: session.user.id },
-    });
-    redirect(profile?.onboardingCompletedAt ? "/dashboard" : "/onboarding");
-  }
-
-  const allowedDomain = process.env.ALLOWED_EMAIL_DOMAIN;
+  const domains = allowedEmailDomains();
+  const org = orgName();
+  const orgShort = orgShortName();
+  const STEPS = steps(domains.length > 0);
 
   return (
     <div className="flex flex-1 flex-col bg-bg">
@@ -155,7 +154,7 @@ export default async function LandingPage({
           <GraphBackdrop />
           <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-4 py-14 sm:px-6 sm:py-20 lg:grid-cols-[1fr_auto] lg:gap-16 lg:py-24">
             <div className="flex max-w-2xl flex-col items-start gap-6">
-              <Eyebrow>SkillGrid · hackathon teammate finder for Thapar students</Eyebrow>
+              <Eyebrow>SkillGrid · hackathon teammate finder for {orgShort} students</Eyebrow>
               <h1 className="font-display text-[2.5rem] font-extrabold leading-[1.02] tracking-tight text-balance text-ink sm:text-6xl">
                 Skills you can point to, not just skills you list.
               </h1>
@@ -166,6 +165,12 @@ export default async function LandingPage({
                 have something behind them.
               </p>
 
+              {deleted === "1" && (
+                <p role="status" className="w-full max-w-md rounded-theme-md border border-border-strong px-4 py-3 text-sm text-ink">
+                  Your account and everything in it has been deleted.
+                </p>
+              )}
+
               {error === "AccessDenied" && (
                 <div
                   role="alert"
@@ -174,19 +179,52 @@ export default async function LandingPage({
                   <p className="font-semibold text-danger">That account can&apos;t sign in here.</p>
                   <p className="mt-1 text-ink-muted">
                     SkillGrid only accepts college Google accounts
-                    {allowedDomain ? (
+                    {domains.length > 0 && (
                       <>
-                        {" "}ending in <span className="font-mono text-ink">@{allowedDomain}</span>
+                        {" "}ending in{" "}
+                        <span className="font-mono text-ink">{domains.map((d) => `@${d}`).join(" or ")}</span>
                       </>
-                    ) : null}
+                    )}
                     . Sign in again and pick your college account in Google&apos;s
                     account chooser, or add it there if it isn&apos;t listed.
                   </p>
                 </div>
               )}
 
+              {error === "Suspended" && (
+                <div
+                  role="alert"
+                  className="w-full max-w-md rounded-theme-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm leading-relaxed text-ink"
+                >
+                  <p className="font-semibold text-danger">This account is suspended.</p>
+                  <p className="mt-1 text-ink-muted">
+                    An administrator has paused it, so you can&apos;t sign in for now. Contact the people who run
+                    SkillGrid at {orgShort} if you think this is a mistake.
+                  </p>
+                </div>
+              )}
+
+              {error === "NotConfigured" && (
+                <p role="alert" className="w-full max-w-md rounded-theme-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-ink">
+                  Google sign-in isn&apos;t configured on this server, so nobody can sign in yet. If you run it, set
+                  GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.
+                </p>
+              )}
+              {error && error !== "AccessDenied" && error !== "Suspended" && error !== "NotConfigured" && (
+                <p role="alert" className="w-full max-w-md rounded-theme-md border border-danger/30 bg-danger/5 px-4 py-3 text-sm text-ink">
+                  Sign-in didn&apos;t finish. Please try again.
+                </p>
+              )}
+
               <SignInButton />
-              <p className="-mt-3 text-xs text-ink-muted">Thapar Google accounts only. Takes about a minute.</p>
+              {demoLoginEnabled() && (
+                <Link href="/demo" className="text-sm font-medium text-ink underline underline-offset-4 hover:text-trust">
+                  Use a demo account
+                </Link>
+              )}
+              <p className="-mt-3 text-xs text-ink-muted">
+                {domains.length > 0 && `${orgShort} Google accounts only. `}Takes about a minute.
+              </p>
             </div>
 
             <figure className="w-full max-w-md justify-self-center rounded-theme-lg border border-border bg-surface p-5 shadow-[0_1px_0_var(--border)] sm:p-6 lg:justify-self-end">
@@ -206,7 +244,7 @@ export default async function LandingPage({
               />
               <GridLegend className="mt-5" />
               <figcaption className="mt-4 border-t border-border pt-3 text-sm leading-relaxed text-ink-muted">
-                React has a resume line and a few repos behind it.{" "}
+                React has a resume line, repos and teammates behind it.{" "}
                 {CLAIMED_ONLY.join(", ").replace(/, ([^,]*)$/, " and $1")} are claims so far,
                 and the grid says so.
               </figcaption>
@@ -223,8 +261,7 @@ export default async function LandingPage({
                 What is SkillGrid?
               </h2>
               <p className="mt-3 text-[15px] leading-relaxed text-ink-muted">
-                SkillGrid is a free web app, built by students at Thapar Institute
-                of Engineering &amp; Technology, that helps Thapar students find
+                SkillGrid is a free web app, built by students at {org}, that helps {orgShort} students find
                 teammates for hackathons. Each student gets a skill profile that
                 shows not just the skills they claim, but which of those skills are
                 backed by evidence: their resume, their GitHub projects, and
@@ -239,8 +276,8 @@ export default async function LandingPage({
                 How SkillGrid uses Google Sign-In
               </h2>
               <p className="mt-3 text-[15px] leading-relaxed text-ink-muted">
-                SkillGrid uses Google Sign-In only to confirm you are a Thapar
-                student and to create your account. It receives your name, email
+                SkillGrid uses Google Sign-In only to confirm you are a{" "}
+                {orgShort} student and to create your account. It receives your name, email
                 address and profile picture, and nothing else: no access to Gmail,
                 Drive, Calendar or contacts. Your Google account data is used only to
                 run SkillGrid. It is never sold, never used for advertising, and never
@@ -274,12 +311,11 @@ export default async function LandingPage({
                     <header className="flex items-center justify-between gap-2 border-b border-border bg-surface-alt/60 px-5 py-2.5">
                       <h3
                         className={`font-mono text-[11px] font-medium uppercase tracking-[0.14em] ${
-                          src.tone === "warm" ? "text-warm-strong" : src.tone === "trust" ? "text-trust-strong" : "text-ink-muted"
+                          src.tone === "warm" ? "text-warm-strong" : "text-trust-strong"
                         }`}
                       >
                         {src.column}
                       </h3>
-                      {src.tone === "pending" && <Pill>Coming soon</Pill>}
                     </header>
                     <div className="flex flex-1 gap-5 p-5">
                       <div aria-hidden="true" className="flex flex-col gap-1.5 pt-0.5">
@@ -344,7 +380,7 @@ export default async function LandingPage({
 
       <footer className="border-t border-border px-4 py-5 sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 font-mono text-[11px] text-ink-muted sm:flex-row sm:items-center sm:justify-between">
-          <p>SkillGrid · built by students at Thapar Institute · sign-in limited to college Google accounts</p>
+          <p>SkillGrid · built by students at {org}{domains.length > 0 && " · sign-in limited to college Google accounts"}</p>
           <nav className="flex gap-4">
             <Link href="/privacy" className="hover:text-ink">Privacy Policy</Link>
             <Link href="/terms" className="hover:text-ink">Terms of Service</Link>

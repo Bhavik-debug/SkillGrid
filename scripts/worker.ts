@@ -6,6 +6,9 @@
 // SIGTERM/SIGINT finish the current batch before exiting (no half-run jobs
 // left locked until the stale-lock timeout).
 
+import "./load-env";
+
+import { checkConfig } from "../lib/config";
 import { schedulePeriodic } from "../lib/jobs/scheduler";
 import { drain, workerId } from "../lib/jobs/worker";
 import { prisma } from "../lib/prisma";
@@ -21,6 +24,12 @@ function sleep(ms: number) {
 }
 
 async function main() {
+  // Retrying can't fix a missing URL. A database that is down is different: the loop waits for it.
+  const errors = checkConfig().errors.filter((e) => e.startsWith("DATABASE_URL"));
+  if (errors.length > 0) {
+    logger.error("worker can't start", { errors, help: "See .env.example." });
+    process.exit(1);
+  }
   logger.info("worker started", { workerId: id });
   let lastSchedule = 0;
   while (!stopping) {

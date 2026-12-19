@@ -103,9 +103,18 @@ function HackathonSection({
   );
 }
 
-export function HackathonBrowser({ hackathons }: { hackathons: HackathonCard[] }) {
-  const [query, setQuery] = useState("");
+export function HackathonBrowser({ hackathons, initialQuery = "" }: { hackathons: HackathonCard[]; initialQuery?: string }) {
+  const [query, setQuery] = useState(initialQuery);
   const inputId = useId();
+
+  // Kept in the address bar so a search can be shared and survives going back.
+  function search(next: string) {
+    setQuery(next);
+    const url = new URL(window.location.href);
+    if (next.trim()) url.searchParams.set("q", next.trim());
+    else url.searchParams.delete("q");
+    window.history.replaceState(null, "", url);
+  }
 
   const terms = useMemo(() => query.toLowerCase().split(/\s+/).filter(Boolean), [query]);
   const searching = terms.length > 0;
@@ -138,7 +147,7 @@ export function HackathonBrowser({ hackathons }: { hackathons: HackathonCard[] }
             id={inputId}
             type="search"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => search(e.target.value)}
             placeholder="Search by name or location"
             autoComplete="off"
             className="w-full rounded-theme-md border border-border-strong bg-surface py-2.5 pl-10 pr-3.5 text-sm text-ink placeholder:text-ink-muted/70 focus:border-trust focus:outline-none focus:ring-2 focus:ring-trust/25"

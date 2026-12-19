@@ -1,4 +1,4 @@
-import { feedbackWindow } from "@/lib/peer-feedback-core";
+import { listPendingFeedback } from "@/lib/peer-feedback";
 import { prisma } from "@/lib/prisma";
 import { listInvitesForUser } from "@/lib/teams";
 
@@ -8,36 +8,14 @@ import { listInvitesForUser } from "@/lib/teams";
 export type NeedsYouItem = { key: string; title: string; detail: string; href: string; action: string };
 
 /**
- * Things waiting on this user: invites to them, join requests to teams
- * they lead, and feedback due. Feedback is due when a hackathon they were
- * on a team in has ended, its feedback window is open, they had at least
- * one teammate, and they have given none for it yet.
+ * Things waiting on this user: invites to them, join requests to teams they
+ * lead, and teammates from ended hackathons they haven't rated yet.
  */
 export async function getNeedsYou(userId: string, now = new Date()): Promise<NeedsYouItem[]> {
-  const [invites, endedMemberships, given] = await Promise.all([
-    listInvitesForUser(userId),
-    prisma.teamMember.findMany({
-      where: { userId, hackathon: { endsAt: { lte: now } } },
-      orderBy: { hackathon: { endsAt: "desc" } },
-      select: {
-        hackathon: { select: { id: true, slug: true, name: true, endsAt: true } },
-        team: { select: { _count: { select: { members: true } } } },
-      },
-    }),
-    prisma.peerFeedback.findMany({
-      where: { fromUserId: userId },
-      distinct: ["hackathonId"],
-      select: { hackathonId: true },
-    }),
-  ]);
-  const givenFor = new Set(given.map((g) => g.hackathonId));
-
-  const feedbackDue = endedMemberships.filter(
-    (m) =>
-      feedbackWindow(m.hackathon.endsAt, now) === "open" &&
-      m.team._count.members > 1 &&
-      !givenFor.has(m.hackathon.id),
-  );
+  const [invites, pending] = await Promise.all([listInvitesForUser(userId), listPendingFeedback(userId, now)]);
+  const feedbackDue = pending
+    .map((p) => ({ ...p, left: p.teammates.filter((t) => !t.given).length }))
+    .filter((p) => p.left > 0);
 
   return [
     ...invites.toMe.map((i) => ({
@@ -54,16 +32,13 @@ export async function getNeedsYou(userId: string, now = new Date()): Promise<Nee
       href: "/invites",
       action: "Review",
     })),
-    ...feedbackDue.map((m) => {
-      const mates = m.team._count.members - 1;
-      return {
-        key: `feedback-${m.hackathon.id}`,
-        title: `Feedback due for ${mates} ${mates === 1 ? "teammate" : "teammates"}`,
-        detail: `${m.hackathon.name} has ended`,
-        href: `/hackathons/${m.hackathon.slug}/feedback`,
-        action: "Give feedback",
-      };
-    }),
+    ...feedbackDue.map(({ hackathon, left }) => ({
+      key: `feedback-${hackathon.slug}`,
+      title: `Feedback due for ${left} ${left === 1 ? "teammate" : "teammates"}`,
+      detail: `${hackathon.name} has ended`,
+      href: `/hackathons/${hackathon.slug}/feedback`,
+      action: "Give feedback",
+    })),
   ];
 }
 

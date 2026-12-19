@@ -1,7 +1,14 @@
+import { requireAdminActor } from "@/lib/admin-users";
+import { audit } from "@/lib/audit";
+import { kickWorker } from "@/lib/jobs/kick";
+import { notify } from "@/lib/notifications";
+import type { Actor } from "@/lib/policy";
 import { prisma } from "@/lib/prisma";
+import { invalidate } from "@/lib/server/cache";
 import { getCatalog, invalidateCatalog, isUniqueViolation, type Db } from "@/lib/skill-catalog";
 import { computeKeys, suggestSimilarIn, type SkillSearchResult } from "@/lib/skill-catalog-core";
 import { skillKey } from "@/lib/skill-normalize";
+import { scheduleScoreRecompute } from "@/lib/skill-score";
 import { groupRequests, parseApproval, pickDisplayName, type ApprovalInput } from "@/lib/skill-review-core";
 
 // Admin side of skill reports (spec 3.2). Each decision is one
@@ -35,8 +42,43 @@ export async function listReviewQueue(): Promise<QueueGroup[]> {
   }));
 }
 
-// userIds: users whose skills changed, so callers can recompute their scores.
 export type ReviewResult = { ok: true; message: string; userIds?: string[] } | { ok: false; error: string };
+
+type Outcome = { key: string; message: string; toReporter: string; userIds: string[]; skillsChanged: boolean };
+
+/**
+ * What every decision also does, inside the decision's own transaction: the
+ * audit entry, a notification to each reporter, and (when they gained a
+ * skill) one coalesced score recompute job per reporter.
+ */
+async function record(db: Db, actor: Actor, o: Outcome): Promise<void> {
+  for (const userId of o.userIds) {
+    if (o.skillsChanged) await scheduleScoreRecompute(db, userId, "ADMIN_CHANGE");
+    await notify(db, {
+      userId,
+      type: "SKILL_REQUEST_RESOLVED",
+      title: "Your skill request was reviewed",
+      body: o.toReporter,
+      link: "/profile/skills",
+    });
+  }
+  await audit(db, {
+    actorId: actor.id,
+    action: "skill_request.reviewed",
+    entityType: "skill_request",
+    entityId: o.key,
+    metadata: { users: o.userIds.length, message: o.message },
+  });
+}
+
+async function finish(result: ReviewResult): Promise<ReviewResult> {
+  if (result.ok) {
+    invalidateCatalog();
+    await invalidate("catalog");
+    kickWorker();
+  }
+  return result;
+}
 
 const NOTHING_PENDING: ReviewResult = { ok: true, message: "Nothing pending for this skill any more." };
 
@@ -63,7 +105,8 @@ async function resolveGroup(db: Db, key: string, status: "APPROVED" | "MERGED", 
   return [...new Set(pending.map((p) => p.userId))];
 }
 
-export async function approveGroup(key: string, input: ApprovalInput): Promise<ReviewResult> {
+export async function approveGroup(actor: Actor, key: string, input: ApprovalInput): Promise<ReviewResult> {
+  requireAdminActor(actor);
   const parsed = parseApproval(input);
   if (!parsed.ok) return { ok: false, error: parsed.error };
   const { name, slug, category, aliases, strictMatch } = parsed.value;
@@ -83,20 +126,21 @@ export async function approveGroup(key: string, input: ApprovalInput): Promise<R
         select: { id: true },
       });
       const userIds = await resolveGroup(tx, key, "APPROVED", skill.id);
-      return { ok: true, message: `Added ${name} for ${people(userIds.length)}.`, userIds };
+      const message = `Added ${name} for ${people(userIds.length)}.`;
+      await record(tx, actor, { key, message, toReporter: `${name} is now in the catalog and on your profile.`, userIds, skillsChanged: true });
+      return { ok: true, message, userIds };
     });
-    if (result.ok) invalidateCatalog();
-    return result;
+    return await finish(result);
   } catch (err) {
     if (isUniqueViolation(err)) return { ok: false, error: "That skill was just created. Use Merge into instead." };
-    console.error("approveGroup failed:", err);
-    return { ok: false, error: "Something went wrong. Please try again." };
+    throw err;
   }
 }
 
-export async function mergeGroup(key: string, targetSlug: string, addAlias: boolean): Promise<ReviewResult> {
-  try {
-    const result = await prisma.$transaction(async (tx): Promise<ReviewResult> => {
+export async function mergeGroup(actor: Actor, key: string, targetSlug: string, addAlias: boolean): Promise<ReviewResult> {
+  requireAdminActor(actor);
+  return finish(
+    await prisma.$transaction(async (tx): Promise<ReviewResult> => {
       const pending = await tx.skillRequest.findMany({
         where: { key, status: "PENDING" },
         select: { userId: true, rawName: true, key: true, note: true, id: true, createdAt: true },
@@ -125,20 +169,29 @@ export async function mergeGroup(key: string, targetSlug: string, addAlias: bool
       }
 
       const userIds = await resolveGroup(tx, key, "MERGED", target.id);
-      return { ok: true, message: `Merged into ${target.name} for ${people(userIds.length)}.`, userIds };
-    });
-    if (result.ok) invalidateCatalog();
-    return result;
-  } catch (err) {
-    console.error("mergeGroup failed:", err);
-    return { ok: false, error: "Something went wrong. Please try again." };
-  }
+      const message = `Merged into ${target.name} for ${people(userIds.length)}.`;
+      await record(tx, actor, { key, message, toReporter: `It's already in the catalog as ${target.name}, which is now on your profile.`, userIds, skillsChanged: true });
+      return { ok: true, message, userIds };
+    }),
+  );
 }
 
-export async function rejectGroup(key: string): Promise<ReviewResult> {
-  const { count } = await prisma.skillRequest.updateMany({
-    where: { key, status: "PENDING" },
-    data: { status: "REJECTED", reviewedAt: new Date() },
-  });
-  return count === 0 ? NOTHING_PENDING : { ok: true, message: `Rejected ${count} ${count === 1 ? "report" : "reports"}.` };
+export async function rejectGroup(actor: Actor, key: string, reason: string): Promise<ReviewResult> {
+  requireAdminActor(actor);
+  const why = reason.trim();
+  if (why.length < 3 || why.length > 300) return { ok: false, error: "Give a short reason (3 to 300 characters). The people who asked will see it." };
+  return finish(
+    await prisma.$transaction(async (tx): Promise<ReviewResult> => {
+      const pending = await tx.skillRequest.findMany({ where: { key, status: "PENDING" }, select: { id: true, userId: true, rawName: true } });
+      const { count } = await tx.skillRequest.updateMany({
+        where: { id: { in: pending.map((p) => p.id) }, status: "PENDING" },
+        data: { status: "REJECTED", rejectReason: why, reviewedAt: new Date() },
+      });
+      if (count === 0) return NOTHING_PENDING;
+      const userIds = pending.map((p) => p.userId);
+      const message = `Rejected ${count} ${count === 1 ? "report" : "reports"}.`;
+      await record(tx, actor, { key, message, toReporter: `"${pending[0].rawName}" wasn't added to the catalog: ${why}`, userIds, skillsChanged: false });
+      return { ok: true, message, userIds };
+    }),
+  );
 }

@@ -17,6 +17,8 @@ describe("parseTeammateFilters", () => {
       hackathon: null,
       minScore: 0,
       page: 1,
+      sort: "score",
+      cursor: null,
     });
   });
 

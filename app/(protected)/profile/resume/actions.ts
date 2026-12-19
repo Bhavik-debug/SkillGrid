@@ -2,97 +2,53 @@
 
 import { revalidatePath } from "next/cache";
 
-import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { processResumeUpload } from "@/lib/resume-upload";
-import { recomputeUserScoresSafely } from "@/lib/skill-score";
+import { kickWorker } from "@/lib/jobs/kick";
+import { activateResume, deleteResume, retryResume, uploadResume } from "@/lib/resumes";
+import type { ActionResult } from "@/lib/server/action";
+import { userAction } from "@/lib/server/user-action";
 
-async function requireUserId(): Promise<string> {
-  const session = await auth();
-  const userId = session?.user?.id;
-  if (!userId) {
-    throw new Error("Not signed in");
-  }
-  return userId;
+// Used by /profile/resume and by onboarding's resume step.
+
+function refresh() {
+  revalidatePath("/dashboard");
+  revalidatePath("/profile", "layout");
 }
 
-export type ReuploadState = { error: string } | null;
-
-// Uploads a new resume, adds it to the user's evidence history and makes
-// it the active one. Its extracted skills are evidence (the grid's Resume
-// column) and picker suggestions -- they no longer touch self-ratings.
-export async function reuploadResumeAction(
-  _prevState: ReuploadState,
-  formData: FormData,
-): Promise<ReuploadState> {
-  const userId = await requireUserId();
-  const file = formData.get("resume");
-  if (!(file instanceof File)) {
-    return { error: "Please choose a resume to upload." };
-  }
-
-  const result = await processResumeUpload(userId, file);
-  if (!result.ok) {
-    return { error: result.reason };
-  }
-
-  try {
-    await prisma.$transaction(async (tx) => {
-      const record = await tx.evidenceRecord.create({
-        data: {
-          userId,
-          source: "RESUME",
-          payload: {
-            fileUrl: result.fileUrl,
-            filename: result.filename,
-            status: "parsed",
-            extractedSkills: result.extractedSkills,
-            skillEvidence: result.skillEvidence,
-            usedOcr: result.usedOcr,
-          },
-        },
-      });
-      await tx.profile.update({
-        where: { userId },
-        data: { activeResumeId: record.id },
-      });
-    });
-  } catch (err) {
-    console.error("reuploadResumeAction save failed:", err);
-    return { error: "Something went wrong saving your resume. Please try again." };
-  }
-  await recomputeUserScoresSafely(userId);
-
-  revalidatePath("/profile/resume");
-  revalidatePath("/dashboard");
-  revalidatePath("/profile");
-  revalidatePath("/profile/skills");
-  return null;
+/** Stores the file and queues reading it. The page then follows its status. */
+export async function uploadResumeAction(formData: FormData): Promise<ActionResult<{ id: string }>> {
+  return userAction("resume.upload", async (user) => {
+    const file = formData.get("resume");
+    if (!(file instanceof File) || file.size === 0) {
+      return { ok: false as const, code: "VALIDATION_FAILED" as const, error: "Choose a PDF to upload.", requestId: "" };
+    }
+    const { id } = await uploadResume(user.id, file);
+    kickWorker();
+    refresh();
+    return { ok: true as const, id };
+  }, { what: "Your resume couldn't be uploaded." });
 }
 
-// Switches back to a previously-uploaded resume without re-uploading it.
-export async function selectResumeAction(evidenceId: string): Promise<ReuploadState> {
-  const userId = await requireUserId();
+export async function retryResumeAction(id: string): Promise<ActionResult> {
+  return userAction("resume.retry", async (user) => {
+    await retryResume(user.id, String(id));
+    kickWorker();
+    refresh();
+    return { ok: true as const };
+  });
+}
 
-  const record = await prisma.evidenceRecord.findUnique({ where: { id: evidenceId } });
-  if (!record || record.userId !== userId || record.source !== "RESUME") {
-    return { error: "That resume could not be found." };
-  }
+export async function selectResumeAction(id: string): Promise<ActionResult> {
+  return userAction("resume.activate", async (user) => {
+    await activateResume(user.id, String(id));
+    refresh();
+    return { ok: true as const };
+  }, { what: "The resume couldn't be switched." });
+}
 
-  try {
-    await prisma.profile.update({
-      where: { userId },
-      data: { activeResumeId: evidenceId },
-    });
-  } catch (err) {
-    console.error("selectResumeAction failed:", err);
-    return { error: "Something went wrong switching resumes. Please try again." };
-  }
-  await recomputeUserScoresSafely(userId);
-
-  revalidatePath("/profile/resume");
-  revalidatePath("/dashboard");
-  revalidatePath("/profile");
-  revalidatePath("/profile/skills");
-  return null;
+export async function deleteResumeAction(id: string): Promise<ActionResult> {
+  return userAction("resume.delete", async (user) => {
+    await deleteResume(user.id, String(id));
+    refresh();
+    return { ok: true as const };
+  }, { what: "The resume couldn't be deleted." });
 }

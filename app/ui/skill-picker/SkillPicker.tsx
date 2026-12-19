@@ -98,6 +98,7 @@ function ReportRow({ report, busy, onCancel }: { report: OpenReport; busy: boole
         <p className="mt-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-ink-muted/80">
           {pending ? "Pending review" : "Not added"}
         </p>
+        {report.reason && <p className="mt-0.5 text-xs text-ink-muted">{report.reason}</p>}
       </div>
       <button
         type="button"

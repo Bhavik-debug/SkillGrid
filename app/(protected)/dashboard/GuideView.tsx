@@ -251,7 +251,7 @@ export function GuideView({
               <li
                 key={step}
                 className={`flex items-center gap-4 rounded-theme-lg border border-border bg-surface px-5 py-3.5 ${
-                  kind === "later" ? "opacity-75" : ""
+                  kind === "later" ? "border-dashed" : ""
                 }`}
               >
                 <StepMark kind={kind} number={index + 1} />

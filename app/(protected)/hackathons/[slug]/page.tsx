@@ -2,25 +2,30 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { auth } from "@/auth";
+import { SafeExternalLink } from "@/app/ui/SafeExternalLink";
 import { Eyebrow, Pill, buttonBase, primaryButtonClass, secondaryButtonClass } from "@/app/ui/primitives";
 import { feedbackWindow } from "@/lib/peer-feedback-core";
 import { findSkillNames } from "@/lib/skill-catalog";
+import { prisma } from "@/lib/prisma";
 import { getHackathonView } from "@/lib/teams";
+import { pageUser } from "@/lib/server/page";
 
+import { needsForView } from "../../teams/needs";
 import { PHASE_LABEL, formatIst, originLine } from "../format";
 import { MemberControls } from "./MemberControls";
 import { Recommendations } from "./Recommendations";
 import { TeamPanel } from "./TeamPanel";
 
-export const metadata: Metadata = {
-  title: "SkillGrid – Hackathon",
-};
-
-export default async function HackathonPage({ params }: PageProps<"/hackathons/[slug]">) {
+export async function generateMetadata({ params }: PageProps<"/hackathons/[slug]">): Promise<Metadata> {
   const { slug } = await params;
+  const h = await prisma.hackathon.findFirst({ where: { slug, visibility: { not: "PENDING" } }, select: { name: true } });
+  return { title: h?.name ?? "Hackathon not found" };
+}
+
+export default async function HackathonPage({ params, searchParams }: PageProps<"/hackathons/[slug]">) {
+  const { id: userId } = await pageUser();
+  const [{ slug }, { self }] = await Promise.all([params, searchParams]);
   // The (protected) layout guarantees a signed-in, onboarded user.
-  const userId = (await auth())!.user!.id!;
   const view = await getHackathonView(userId, slug);
   if (!view) notFound();
 
@@ -53,14 +58,12 @@ export default async function HackathonPage({ params }: PageProps<"/hackathons/[
             {originLine(hackathon) && <> · {originLine(hackathon)}</>}
           </p>
           {hackathon.url && (
-            <a
+            <SafeExternalLink
               href={hackathon.url}
-              target="_blank"
-              rel="noopener noreferrer"
               className="mt-2 inline-block rounded-theme-sm text-sm font-medium text-trust-strong underline-offset-2 hover:underline"
             >
               Official page and registration ↗
-            </a>
+            </SafeExternalLink>
           )}
         </div>
         {phase === "ended" && myTeam && (
@@ -86,15 +89,17 @@ export default async function HackathonPage({ params }: PageProps<"/hackathons/[
       <TeamPanel
         hackathon={{ ...hackathon, phase }}
         lookingForTeam={lookingForTeam}
-        myTeam={myTeam && { ...myTeam, lookingFor: myTeam.lookingFor.map((s) => skillNames.get(s) ?? s) }}
+        myTeam={myTeam && { ...myTeam, needs: needsForView(myTeam, skillNames) }}
       />
 
       {myTeam && phase !== "ended" && myTeam.role === "LEAD" && (
         <MemberControls teamId={myTeam.id} slug={hackathon.slug} members={myTeam.members} viewerId={userId} />
       )}
-      {myTeam && phase !== "ended" && myTeam.members.length < hackathon.teamSizeMax && (
+      {myTeam && phase !== "ended" && (
         <Recommendations
           viewerId={userId}
+          slug={hackathon.slug}
+          fullSelfCredit={self === "full"}
           team={{ id: myTeam.id, name: myTeam.name, role: myTeam.role, hackathonName: hackathon.name }}
         />
       )}

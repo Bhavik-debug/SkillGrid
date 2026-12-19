@@ -9,13 +9,12 @@
 //   - one response envelope: { data, meta? } or { error: { code, message, details?, requestId } }
 //   - structured logs with latency, and no internal detail leaked on 500s
 
-import { randomUUID } from "node:crypto";
-
 import { NextResponse, type NextRequest } from "next/server";
-import { AppError, forbidden } from "@/lib/server/errors";
-import { UNSAFE_METHODS as UNSAFE, clientIp, expectedOrigins, isSameOrigin } from "@/lib/server/http";
+import { AppError, forbidden, notFound } from "@/lib/server/errors";
+import { UNSAFE_METHODS as UNSAFE, clientIp, expectedOrigins, isSameOrigin, pathSegment } from "@/lib/server/http";
 import { requireAdmin, requireUser, type SessionUser } from "@/lib/server/authz";
 import { logger, type Logger } from "@/lib/server/logger";
+import { requestIdFrom, runWithContext, setContextUser } from "@/lib/server/request-context";
 import { RATE_LIMITS, enforceRateLimit, rateLimitHeaders, type RateLimitRule } from "@/lib/server/rate-limit";
 
 
@@ -53,8 +52,9 @@ export function route<P = Record<string, never>>(
   handler: (ctx: ApiContext<P>) => Promise<ApiResponse<unknown> | Response>,
 ) {
   return async (req: NextRequest, context: { params: Promise<P> }): Promise<Response> => {
-    const requestId = req.headers.get("x-request-id")?.slice(0, 64) || randomUUID();
+    const requestId = requestIdFrom(req.headers);
     const started = Date.now();
+    return runWithContext({ requestId }, async () => {
     const log = logger.child({ requestId, method: req.method, path: req.nextUrl.pathname });
     let status = 500;
     try {
@@ -65,10 +65,14 @@ export function route<P = Record<string, never>>(
       else if (opts.access === "user") user = await requireUser();
       else if (opts.access === "onboarded") user = await requireUser({ onboarded: true });
 
+      if (user) setContextUser(user.id);
+
       const rule = opts.rateLimit ?? (UNSAFE.has(req.method) ? RATE_LIMITS.write : RATE_LIMITS.read);
       const rl = await enforceRateLimit(rule, user ? `u:${user.id}` : `ip:${clientIp(req)}`);
 
       const params = ((await context?.params) ?? {}) as P;
+      // No id or slug contains a NUL, and Postgres refuses to even look for one.
+      if (Object.values(params as Record<string, string>).some((v) => pathSegment(v).includes("\0"))) throw notFound();
       const result = await handler({ req, params, user, requestId, log });
       if (result instanceof Response) {
         status = result.status;
@@ -89,12 +93,13 @@ export function route<P = Record<string, never>>(
         return errorResponse(err, requestId);
       }
       log.error("unhandled API error", { err });
-      return errorResponse(new AppError("INTERNAL", "Something went wrong."), requestId);
+      return errorResponse(new AppError("INTERNAL", `Something went wrong. Quote reference ${requestId.slice(0, 8)} if it keeps happening.`), requestId);
     } finally {
       log.info("api request", { status, ms: Date.now() - started });
     }
+    });
   };
 }
 
 
-export { parseBody, parseQuery } from "@/lib/server/http";
+export { parseBody, parseQuery, pathSegment } from "@/lib/server/http";

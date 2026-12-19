@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { notificationPayloadSchema } from "@/lib/notifications-core";
 import { inferRoles, keywordSkills } from "@/lib/project-analysis-core";
 import { matchSkillsWithEvidence } from "@/lib/resume-matcher";
-import { looksLikePdf } from "@/lib/resume-upload";
+import { looksLikePdf } from "@/lib/resume-file";
 
 const catalog = [
   { slug: "react", name: "React", aliases: ["ReactJS"], strictMatch: true, category: "FRAMEWORK" as const },

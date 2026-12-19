@@ -17,7 +17,19 @@ export type TeammateFilters = {
   hackathon: string | null;
   /** Minimum score on every filtered skill (proficiency), 0..100. 0 = any. */
   minScore: number;
+  sort: TeammateSort;
+  /** Keyset position from the previous page's nextCursor. Wins over `page`. */
+  cursor: string | null;
   page: number;
+};
+
+/** score: on the chosen skills, or overall. verified: most verified skills. active: seen most recently. */
+export const TEAMMATE_SORTS = ["score", "verified", "active"] as const;
+export type TeammateSort = (typeof TEAMMATE_SORTS)[number];
+export const TEAMMATE_SORT_LABELS: Record<TeammateSort, string> = {
+  score: "Strongest evidence",
+  verified: "Most verified skills",
+  active: "Recently active",
 };
 
 export type TeamFilters = {
@@ -65,6 +77,8 @@ export function parseTeammateFilters(params: Params): TeammateFilters {
     availability,
     hackathon: first(params.hackathon),
     minScore: parseMinScore(params.minScore),
+    sort: TEAMMATE_SORTS.find((s) => s === first(params.sort)) ?? "score",
+    cursor: (Array.isArray(params.cursor) ? params.cursor[0] : params.cursor)?.slice(0, 300) || null,
     page: parsePage(params.page),
   };
 }

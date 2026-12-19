@@ -1,11 +1,14 @@
 // Job handlers by type. Every handler must be idempotent: a job can run more
 // than once (a retry after a partial failure, or a reaped stale lock).
 
+import { ScoreReason } from "@prisma/client";
 import { z } from "zod";
 
 import { PermanentJobError } from "@/lib/jobs/core";
 
-export type JobHandler = (payload: unknown) => Promise<unknown>;
+/** Which attempt this is, so a handler can record a final failure where the user will see it. */
+export type JobRun = { attempt: number; maxAttempts: number };
+export type JobHandler = (payload: unknown, run: JobRun) => Promise<unknown>;
 
 const userPayload = z.object({ userId: z.string().min(1).max(64) });
 
@@ -32,10 +35,32 @@ export const HANDLERS: Record<string, JobHandler> = {
     return sendEmail({ to: user.email, subject: p.subject, text: p.text });
   },
 
-  "score.recompute": async (payload) => {
+  "resume.extract": async (payload, run) => {
+    const { resumeId } = parse(z.object({ resumeId: z.string().min(1).max(64) }), payload);
+    const { extractResume } = await import("@/lib/resumes");
+    return extractResume(resumeId, run);
+  },
+
+  "github.sync": async (payload, run) => {
     const { userId } = parse(userPayload, payload);
+    const { syncGithub } = await import("@/lib/github");
+    return syncGithub(userId, run);
+  },
+
+  "github.resync": async () => {
+    const { queueStaleGithubSyncs } = await import("@/lib/github");
+    return queueStaleGithubSyncs();
+  },
+
+  "score.recompute": async (payload) => {
+    const p = parse(userPayload.extend({ reason: z.enum(ScoreReason).optional() }), payload);
     const { recomputeUserScores } = await import("@/lib/skill-score");
-    return recomputeUserScores(userId);
+    return recomputeUserScores(p.userId, p.reason);
+  },
+
+  "scores.policy": async () => {
+    const { queueOutdatedScores } = await import("@/lib/skill-score");
+    return queueOutdatedScores();
   },
 
   "peer.rebuild": async (payload) => {
@@ -43,7 +68,7 @@ export const HANDLERS: Record<string, JobHandler> = {
     const { rebuildPeerEvidence } = await import("@/lib/peer-feedback");
     const { recomputeUserScores } = await import("@/lib/skill-score");
     await rebuildPeerEvidence(userId);
-    return recomputeUserScores(userId);
+    return recomputeUserScores(userId, "PEER_FEEDBACK");
   },
 
   "invites.expire": async () => {

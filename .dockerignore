@@ -7,3 +7,7 @@ node_modules
 coverage
 *.log
 tsconfig.tsbuildinfo
+.data
+.next-*
+test-results
+playwright-report

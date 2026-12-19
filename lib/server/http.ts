@@ -41,15 +41,34 @@ export function expectedOrigins(req: NextRequest): string[] {
   return origins;
 }
 
+/** A path segment, percent-decoded. A malformed escape stays as it is and simply won't match anything. */
+export function pathSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+// Postgres can't store NUL in text, so it would surface as a 500 from deep inside a query.
+const NUL_MESSAGE = "Text can't contain null characters.";
+
+function hasNul(value: unknown): boolean {
+  if (typeof value === "string") return value.includes("\0");
+  if (value && typeof value === "object") return Object.values(value).some(hasNul);
+  return false;
+}
+
 function zodDetails(error: z.ZodError) {
   return error.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
 }
 
 /** Validates the query string. Repeated keys become arrays. */
-export function parseQuery<T extends z.ZodTypeAny>(req: NextRequest, schema: T): z.infer<T> {
+export function parseQuery<T extends z.ZodType>(req: NextRequest, schema: T): z.infer<T> {
   const raw: Record<string, string | string[]> = {};
   for (const key of new Set(req.nextUrl.searchParams.keys())) {
     const all = req.nextUrl.searchParams.getAll(key);
+    if (all.some((v) => v.includes("\0"))) throw badRequest(NUL_MESSAGE);
     raw[key] = all.length > 1 ? all : all[0];
   }
   const r = schema.safeParse(raw);
@@ -58,7 +77,7 @@ export function parseQuery<T extends z.ZodTypeAny>(req: NextRequest, schema: T):
 }
 
 /** Reads and validates a JSON body, capped at 64KB. */
-export async function parseBody<T extends z.ZodTypeAny>(req: NextRequest, schema: T): Promise<z.infer<T>> {
+export async function parseBody<T extends z.ZodType>(req: NextRequest, schema: T): Promise<z.infer<T>> {
   const type = req.headers.get("content-type") ?? "";
   if (!type.toLowerCase().startsWith("application/json")) throw badRequest("Expected an application/json body.");
   const text = await req.text();
@@ -69,6 +88,7 @@ export async function parseBody<T extends z.ZodTypeAny>(req: NextRequest, schema
   } catch {
     throw badRequest("Malformed JSON body.");
   }
+  if (hasNul(json)) throw badRequest(NUL_MESSAGE);
   const r = schema.safeParse(json);
   if (!r.success) throw new AppError("VALIDATION_FAILED", "Invalid request body.", { details: zodDetails(r.error) });
   return r.data;

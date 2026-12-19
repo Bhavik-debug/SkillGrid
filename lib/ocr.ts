@@ -10,6 +10,11 @@ const OCR_SPACE_ENDPOINT = "https://api.ocr.space/parse/image";
 
 export class OcrError extends Error {}
 
+/** Whether scanned PDFs can be read on this server. */
+export function ocrConfigured(): boolean {
+  return Boolean(process.env.OCR_SPACE_API_KEY?.trim());
+}
+
 export async function extractTextViaOcr(buffer: Buffer, filename: string): Promise<string> {
   const apiKey = process.env.OCR_SPACE_API_KEY;
   if (!apiKey) {

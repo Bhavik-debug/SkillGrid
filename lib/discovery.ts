@@ -1,7 +1,8 @@
 import { Prisma } from "@prisma/client";
 
-import { PAGE_SIZE, headline, type TeamFilters, type TeammateFilters } from "@/lib/discovery-core";
+import { PAGE_SIZE, headline, type TeamFilters, type TeammateFilters, type TeammateSort } from "@/lib/discovery-core";
 import { prisma } from "@/lib/prisma";
+import { badRequest } from "@/lib/server/errors";
 import { findSkillNames } from "@/lib/skill-catalog";
 
 export type TeammateCardData = {
@@ -11,6 +12,8 @@ export type TeammateCardData = {
   headline: string;
   tags: string[];
   evidenceScore: number;
+  verifiedSkills: number;
+  isDemo: boolean;
 };
 
 const TAG_COUNT = 3;
@@ -21,8 +24,9 @@ const include = {
       id: true,
       name: true,
       image: true,
+      isDemo: true,
       skillScores: {
-        select: { score: true, skill: { select: { slug: true, name: true } } },
+        select: { score: true, verified: true, skill: { select: { slug: true, name: true } } },
       },
     },
   },
@@ -41,6 +45,8 @@ function toCard(row: Row): TeammateCardData {
     headline: headline(skills),
     tags: skills.slice(0, TAG_COUNT).map((s) => s.name),
     evidenceScore: row.evidenceScore,
+    verifiedSkills: row.user.skillScores.filter((s) => s.verified).length,
+    isDemo: row.user.isDemo,
   };
 }
 
@@ -55,72 +61,100 @@ async function cardsInOrder(ids: readonly string[]): Promise<Row[]> {
   });
 }
 
-// Onboarded users other than the viewer, filtered by the parsed query.
-// Unknown skill or hackathon slugs are dropped (not matched against) so a
-// stale link shows the unfiltered list instead of an empty page.
-//
-// With skill filters, ranking (sum of the matched skills' scores) and
-// paging happen in one SQL aggregate: the database returns exactly one page
-// of ids instead of the app loading every match and sorting in memory.
+type Position = { rank: number; name: string; userId: string };
+
+const encodePosition = (p: Position) => Buffer.from(JSON.stringify([p.rank, p.name, p.userId])).toString("base64url");
+
+function decodePosition(cursor: string): Position {
+  try {
+    const [rank, name, userId] = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as [number, string, string];
+    if (!Number.isFinite(rank) || typeof name !== "string" || typeof userId !== "string") throw new Error();
+    return { rank, name, userId };
+  } catch {
+    throw badRequest("Invalid pagination cursor.");
+  }
+}
+
+// What each sort orders by, highest first. `ss` is joined to the filtered
+// skills; without a skill filter the profile-wide numbers are used.
+function rankOf(sort: TeammateSort, bySkill: boolean): Prisma.Sql {
+  const score = bySkill ? Prisma.sql`SUM(ss.score)` : Prisma.sql`p."evidenceScore"`;
+  if (sort === "active") return Prisma.sql`EXTRACT(EPOCH FROM COALESCE(u."lastActiveAt", p."onboardingCompletedAt"))`;
+  if (sort === "verified") {
+    // Verified skills decide; the score only separates people with equally many.
+    return Prisma.sql`(SELECT COUNT(*) FROM skill_scores v WHERE v."userId" = p."userId" AND v.verified) * 1000 + ${score}`;
+  }
+  return score;
+}
+
+/**
+ * Onboarded users other than the viewer, filtered by the parsed query.
+ * Unknown skill or hackathon slugs are dropped (not matched against) so a
+ * stale link shows the unfiltered list instead of an empty page.
+ *
+ * Ranking and paging happen in one SQL statement that returns exactly one
+ * page of ids. Pages continue from a (rank, name, id) keyset; `page` still
+ * works for callers that haven't moved to cursors.
+ */
 export async function findTeammates(
   viewerId: string,
-  f: TeammateFilters,
-): Promise<{ items: TeammateCardData[]; hasMore: boolean }> {
+  f: Omit<TeammateFilters, "sort" | "cursor"> & Partial<Pick<TeammateFilters, "sort" | "cursor">>,
+  pageSize = PAGE_SIZE,
+): Promise<{ items: TeammateCardData[]; hasMore: boolean; nextCursor: string | null }> {
   const page = Number.isFinite(f.page) ? Math.max(1, Math.floor(f.page)) : 1;
+  const after = f.cursor ? decodePosition(f.cursor) : null;
 
   const [knownSkills, hackathon] = await Promise.all([
     f.skills.length
-      ? prisma.skill.findMany({ where: { slug: { in: f.skills } }, select: { id: true, slug: true } })
+      ? prisma.skill.findMany({ where: { slug: { in: f.skills } }, select: { id: true } })
       : Promise.resolve([]),
     f.hackathon
-      ? prisma.hackathon.findUnique({ where: { slug: f.hackathon }, select: { id: true, slug: true } })
+      ? prisma.hackathon.findUnique({ where: { slug: f.hackathon }, select: { id: true } })
       : Promise.resolve(null),
   ]);
-
-  if (knownSkills.length === 0) {
-    const where: Prisma.ProfileWhereInput = {
-      onboardingCompletedAt: { not: null },
-      userId: { not: viewerId },
-      ...(f.interest ? { interestTags: { has: f.interest } } : {}),
-      ...(f.availability ? { availability: f.availability } : {}),
-      ...(hackathon
-        ? { user: { participations: { some: { hackathonId: hackathon.id, lookingForTeam: true } } } }
-        : {}),
-    };
-    const rows = await prisma.profile.findMany({
-      where,
-      include,
-      orderBy: [{ evidenceScore: "desc" }, { user: { name: "asc" } }, { userId: "asc" }],
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE + 1,
-    });
-    return { items: rows.slice(0, PAGE_SIZE).map(toCard), hasMore: rows.length > PAGE_SIZE };
-  }
-
   const skillIds = knownSkills.map((s) => s.id);
+  const bySkill = skillIds.length > 0;
   const minScore = Math.max(1, Math.min(100, Math.floor(f.minScore ?? 0)));
-  const ids = await prisma.$queryRaw<{ userId: string }[]>`
-    SELECT p."userId"
-    FROM profiles p
-    JOIN users u ON u.id = p."userId"
-    JOIN skill_scores ss ON ss."userId" = p."userId" AND ss."skillId" = ANY(${skillIds}) AND ss.score >= ${minScore}
-    WHERE p."onboardingCompletedAt" IS NOT NULL
-      AND p."userId" <> ${viewerId}
-      ${f.interest ? Prisma.sql`AND ${f.interest} = ANY(p."interestTags")` : Prisma.empty}
-      ${f.availability ? Prisma.sql`AND p.availability = ${f.availability}::"Availability"` : Prisma.empty}
+
+  const rows = await prisma.$queryRaw<Position[]>`
+    SELECT * FROM (
+      SELECT p."userId", COALESCE(u.name, '~') AS name, (${rankOf(f.sort ?? "score", bySkill)})::float8 AS rank
+      FROM profiles p
+      JOIN users u ON u.id = p."userId"
       ${
-        hackathon
-          ? Prisma.sql`AND EXISTS (SELECT 1 FROM participations pa WHERE pa."userId" = p."userId"
-                         AND pa."hackathonId" = ${hackathon.id} AND pa."lookingForTeam")`
+        bySkill
+          ? Prisma.sql`JOIN skill_scores ss ON ss."userId" = p."userId" AND ss."skillId" = ANY(${skillIds}) AND ss.score >= ${minScore}`
           : Prisma.empty
       }
-    GROUP BY p."userId", u.name
-    HAVING COUNT(*) = ${skillIds.length}
-    ORDER BY SUM(ss.score) DESC, u.name ASC NULLS LAST, p."userId" ASC
-    LIMIT ${PAGE_SIZE + 1} OFFSET ${(page - 1) * PAGE_SIZE}`;
+      WHERE p."onboardingCompletedAt" IS NOT NULL
+        AND u."suspendedAt" IS NULL
+        AND p."userId" <> ${viewerId}
+        ${f.interest ? Prisma.sql`AND p."interestTags" @> ARRAY[${f.interest}]::text[]` : Prisma.empty}
+        ${f.availability ? Prisma.sql`AND p.availability = ${f.availability}::"Availability"` : Prisma.empty}
+        ${
+          hackathon
+            ? Prisma.sql`AND EXISTS (SELECT 1 FROM participations pa WHERE pa."userId" = p."userId"
+                           AND pa."hackathonId" = ${hackathon.id} AND pa."lookingForTeam")`
+            : Prisma.empty
+        }
+      ${bySkill ? Prisma.sql`GROUP BY p.id, u.id HAVING COUNT(*) = ${skillIds.length}` : Prisma.empty}
+    ) ranked
+    ${
+      after
+        ? Prisma.sql`WHERE rank < ${after.rank}::float8
+            OR (rank = ${after.rank}::float8 AND (name, "userId") > (${after.name}, ${after.userId}))`
+        : Prisma.empty
+    }
+    ORDER BY rank DESC, name ASC, "userId" ASC
+    LIMIT ${pageSize + 1} OFFSET ${after ? 0 : (page - 1) * pageSize}`;
 
-  const pageIds = ids.slice(0, PAGE_SIZE).map((r) => r.userId);
-  return { items: (await cardsInOrder(pageIds)).map(toCard), hasMore: ids.length > PAGE_SIZE };
+  const shown = rows.slice(0, pageSize);
+  const hasMore = rows.length > pageSize;
+  return {
+    items: (await cardsInOrder(shown.map((r) => r.userId))).map(toCard),
+    hasMore,
+    nextCursor: hasMore ? encodePosition(shown[shown.length - 1]) : null,
+  };
 }
 
 export type TeamCardData = {
@@ -215,7 +249,7 @@ export async function findTeammatesForSkills(
     FROM profiles p
     JOIN users u ON u.id = p."userId"
     JOIN skill_scores ss ON ss."userId" = p."userId" AND ss."skillId" = ANY(${skills.map((s) => s.id)}) AND ss.score > 0
-    WHERE p."onboardingCompletedAt" IS NOT NULL AND p."userId" <> ${viewerId}
+    WHERE p."onboardingCompletedAt" IS NOT NULL AND u."suspendedAt" IS NULL AND p."userId" <> ${viewerId}
     GROUP BY p."userId", u.name
     ORDER BY COUNT(*) DESC, SUM(ss.score) DESC, u.name ASC NULLS LAST, p."userId" ASC
     LIMIT ${IDEA_MATCH_LIMIT}`;
